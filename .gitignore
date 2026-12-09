@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Titkok: csak a .env.example kerülhet Gitbe
+.env
+.env.*
+!.env.example
+
+# Helyi kimenetek
+*.dump
+sbom*.json
