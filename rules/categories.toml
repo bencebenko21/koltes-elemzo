@@ -1,0 +1,58 @@
+# Kategóriaszabályok (SPEC 9.2).
+# Egyezés: a kulcsszó kis-nagybetűtől függetlenül részszövegként szerepel a leírásban.
+# A fájlban elsőként egyező szabály nyer; nincs egyezés: "egyéb".
+# Szabályváltozásnál a version nő; a feltöltéshez és a riporthoz ez a szám tárolódik.
+version = 1
+
+# az "albérlet" előbb, mint a "bérlet", mert azt részszövegként tartalmazza
+[[rule]]
+keyword = "albérlet"
+category = "lakhatás"
+
+[[rule]]
+keyword = "fizetés"
+category = "jövedelem"
+
+[[rule]]
+keyword = "villany"
+category = "rezsi"
+
+[[rule]]
+keyword = "gázszámla"
+category = "rezsi"
+
+[[rule]]
+keyword = "internet"
+category = "rezsi"
+
+[[rule]]
+keyword = "bolt"
+category = "élelmiszer"
+
+[[rule]]
+keyword = "piac"
+category = "élelmiszer"
+
+[[rule]]
+keyword = "pékség"
+category = "élelmiszer"
+
+[[rule]]
+keyword = "bérlet"
+category = "közlekedés"
+
+[[rule]]
+keyword = "benzin"
+category = "közlekedés"
+
+[[rule]]
+keyword = "étterem"
+category = "vendéglátás"
+
+[[rule]]
+keyword = "kávézó"
+category = "vendéglátás"
+
+[[rule]]
+keyword = "mozi"
+category = "szórakozás"

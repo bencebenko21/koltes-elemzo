@@ -168,3 +168,41 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M2 terv és M2/a (CSV-ellenőrzés, kategorizálás, összesítés)
+
+**Kérés**
+1. M2 terv legfeljebb 4 szeletben, ellenőrző paranccsal és kézi teendőkkel; különös figyelemmel a SPEC 9. fejezetére és a `/health/ready` DB-ellenőrzésére.
+2. Jóváhagyás után M2/a az `m2` ágon.
+
+**Eredmény**
+- M2 terv: a) tiszta logika; b) adatbázis, migráció, job-sor, DB a Compose-ban; c) API, worker, teljes Compose, E2E; d) Kubernetes (Postgres, Secret, init container, worker).
+- A felhasználó döntései:
+  - `m2` ág, szeletenként PR-ellenőrzés, merge csak a d) után (a DB-t ellenőrző `/health/ready` Postgres nélkül elrontaná a devet);
+  - DB nélkül a `uv run pytest` egyértelmű üzenettel bukjon; gyors futás: `-m "not integration"` (README-be);
+  - d) ellenőrzése a merge előtt: `kind load docker-image`, ideiglenes `m2-test` namespace, E2E ellene, majd a namespace törlése;
+  - a `bootstrap.sh` előbb a `dev` namespace-t, utána a `koltes-db` Secretet hozza létre;
+  - a CI Postgres jelszava kivételként a döntési dokumentumba.
+- Az `m2` ág az `origin/main`-ről indult (`fd4bcf5`, a bot deploy-commitja), hogy a dev overlayben ne legyen ütközés.
+- M2/a:
+  - `src/koltes/csv_check.py`: a 9.1 szabályai, `{line, message}` hibák fizikai sorszámmal, legfeljebb 100; egy sor több hibája `; `-vel összefűzve;
+  - plusz szabály: az összeg legfeljebb 10 egész jegy, mert a `NUMERIC(12,2)` többet nem tárol (a SPEC ezt nem mondja ki, a tárolásból következik);
+  - `src/koltes/rules.py` és `rules/categories.toml` (`version = 1`, 13 szabály); `RULES_FILE` környezeti változóval felülírható;
+  - `src/koltes/report.py`: havi `income`, `expense`, `net`, `by_category`, 2 tizedesjegyű szövegek;
+  - Dockerfile: `WORKDIR /app`, `COPY rules`.
+
+**Hibák**
+- Az első tesztfutásban egy teszt elbukott: a feltevés az volt, hogy a `Bo"lt` (idézőjel egy idézetlen mezőben) hibás CSV. A Python `csv` modul `strict` módban is elfogadja. A tesztet két valóban hibás esetre cseréltük (szöveg a záró idézőjel után; le nem zárt idézőjel), és egy külön teszt rögzíti, hogy a `Bo"lt` elfogadott.
+
+**Ellenőrzés**
+- `uv run pytest -q`: 73 passed; `uv run ruff check .`, `uv run ruff format --check .`: hibátlan.
+- `docker build`, majd `docker run --read-only ... load_rules()`: `version 1 szabály 13`.
+
+**Átnézés után**
+- A felhasználó döntése: a 10 egész jegyes korlát marad, és bekerült a SPEC 9.1-be a hibaüzenettel együtt; a teszt most a pontos üzenetet ellenőrzi.
+- A `Bo"lt` elfogadása marad (a Python `csv` modul dokumentált viselkedése); egy mondatban a SPEC 9.1-be került.
+- A SPEC 9.1 összeg-mintája `\d` helyett `[0-9]` (csak ASCII számjegy), a kóddal egyezően (a Python `\d` más írásrendszerek számjegyeit is elfogadná).
+- `uv run pytest -q`: 73 passed; ruff hibátlan.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

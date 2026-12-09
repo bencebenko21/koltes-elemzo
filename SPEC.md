@@ -78,11 +78,13 @@ A 2-6. fejezetből hiányzó vagy kétértelmű részletek döntése (2026-12-07
 
 ### 9.1 CSV
 - Elválasztó vessző, idézés a szabványos CSV szerint (RFC 4180). UTF-8, az elején álló BOM megengedett. Nem UTF-8 fájl: `failed`.
+- A Python `csv` modul viselkedése szerint a nem idézőjeles mezőben álló idézőjel szó szerinti karakter (pl. `Bo"lt`), nem hiba; a záró idézőjel utáni szöveg és a le nem zárt idézőjel hiba.
 - A fejléc pontosan `date,description,amount`, ebben a sorrendben. Hiányzó vagy plusz oszlop: `failed`.
 - Üres fájl vagy csak fejléc: `failed` („nincs adatsor”).
 - `date`: érvényes naptári nap, `YYYY-MM-DD`.
 - `description`: szóközök levágása után nem üres, legfeljebb 200 karakter.
-- `amount`: tizedespont, legfeljebb 2 tizedesjegy, opcionális `-` előjel (`^-?\d+(\.\d{1,2})?$`), nem lehet 0. Egy pénznem (HUF), átváltás nincs. Tárolás: `NUMERIC(12,2)`.
+- `amount`: tizedespont, legfeljebb 2 tizedesjegy, opcionális `-` előjel (`^-?[0-9]+(\.[0-9]{1,2})?$`, csak ASCII számjegy), nem lehet 0. Egy pénznem (HUF), átváltás nincs. Tárolás: `NUMERIC(12,2)`.
+- `amount` abszolút értéke legfeljebb 10 egész jegy (`9999999999.99`), mert a `NUMERIC(12,2)` többet nem tárol; efölött validálási hiba: „az összeg túl nagy (legfeljebb 10 egész jegy)”.
 - Hibaüzenet: `{line, message}`, ahol a `line` a fájl fizikai sorszáma (fejléc = 1). Minden hibás sor listázódik, legfeljebb 100.
 - 1 MB (1 048 576 bájt) felett, illetve hiányzó fájlnál a feltöltés azonnal elutasítva (413, 400), feltöltés nem jön létre.
 

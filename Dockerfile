@@ -13,6 +13,9 @@ RUN uv sync --frozen --no-dev --no-editable
 FROM python:3.12-slim
 RUN useradd --system --uid 10001 --no-create-home app
 COPY --from=build /app/.venv /app/.venv
+# a kategóriaszabályok (SPEC 9.2); a RULES_FILE alapértéke a WORKDIR-hez képest rules/categories.toml
+WORKDIR /app
+COPY rules ./rules
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER 10001
 EXPOSE 8000
