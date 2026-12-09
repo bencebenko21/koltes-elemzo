@@ -101,7 +101,11 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Ellenőrzés**
 - Helyben: `uv run pytest` (3 passed), `uv run ruff check .`, `uv run ruff format --check .`; a workflow YAML-t PyYAML-lel beolvastuk, és ellenőriztük, hogy minden `uses` 40 jegyű SHA-ra mutat.
-- A CI tényleges futása és a GHCR-image lehúzása a push után következik; még nem próbáltuk ki.
+- A felhasználó létrehozta a publikus repót (`gh repo create ... --public`), és pusholta a main-t.
+- CI (`gh run watch 48364675582 --exit-status`): `test` 17 mp, `image` 33 mp, mindkettő zöld, exit 0.
+- `docker logout ghcr.io` után `docker pull ghcr.io/bencebenko21/koltes-elemzo:sha-8cdf930…` sikeres (a csomag külön beállítás nélkül publikus lett); a konténer `/health/live` válasza `{"status":"ok"}`, UID 10001.
+- A csomag láthatóságát az API-n nem kérdeztük le (a `gh` tokenből hiányzik a `read:packages`); a bejelentkezés nélküli pull ezt igazolja.
+- Próba-PR: ez a naplóbejegyzés egy külön ágon, PR-ként; elvárás: csak a `test` job fut, az `image` kimarad.
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
