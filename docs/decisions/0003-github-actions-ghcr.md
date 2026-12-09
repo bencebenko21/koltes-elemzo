@@ -8,6 +8,7 @@ A SPEC GitHub Actions-t és GHCR-t ír elő. A pipeline-nak reprodukálhatónak 
 
 ## Döntés
 - Egy workflow (`.github/workflows/ci.yml`): `test` job minden pushra és PR-re; `image` job csak main-re pusholáskor, `ghcr.io/<owner>/koltes-elemzo:sha-<teljes commit SHA>` taggel.
+  - Módosítva az M3/b-ben ([0009](0009-titokkezeles-es-biztonsagi-vizsgalat.md)): az `image` job PR-en is fut (build, Trivy, SBOM); a GHCR-login és a push csak main-en.
 - A GHCR-be a beépített `GITHUB_TOKEN`-nel pusholunk, külön titok nincs.
 - Jogosultság: workflow szinten `{}`, jobonként csak a szükséges (`test`: `contents: read`; `image`: `contents: read`, `packages: write`).
 - Az action-ök **commit SHA-ra** rögzítve, a megjegyzésben a verzió és a kiadás napja. Csak legalább 7 napos kiadást használunk.

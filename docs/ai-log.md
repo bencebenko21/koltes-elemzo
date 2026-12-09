@@ -459,6 +459,34 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
   - `kind: Secret` a `deploy/` alatt nincs;
   - az Argo CD a devben csak ConfigMapet, Service-eket, Deploymenteket és StatefulSetet kezel, Secretet nem.
 - `scripts/check-tools.sh M3`: exit 0; `M2`: exit 0. A workflow YAML beolvasva (`on: push, pull_request`, `permissions: {}`, a jobé `contents: read`), a `uses` 40 jegyű SHA.
+- CI (a felhasználó pusholta a `4667787`-et, draft PR #4): `secrets` push-futás (`48400141510`) és PR-futás (`48400170966`) zöld, 7-7 mp; a naplóban „gitleaks archívum, checksum egyezik”, `gitleaks 8.30.1`, „19 commits scanned”, „no leaks found”. `ci` PR-futás (`48400170977`): `test` és `e2e` zöld, az `image` és a `deploy-dev` kimaradt.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M3/b (Trivy, SBOM, digestre rögzített base image-ek)
+
+**Kérés**
+- Az M3/b a jóváhagyott terv szerint. A felhasználó kiegészítései:
+  - a 0009 rögzítse a PR-en is megmaradó `packages: write` kompromisszumát és az indoklását;
+  - Trivy-kivétel (`.trivyignore`) csak a felhasználó jóváhagyásával; kritikus hibánál először a base image digestjének frissítése (legalább 7 napos kiadásra);
+  - az `upload-artifact` SHA-ja a kiadási dátumával.
+
+**Eredmény**
+- Dockerfile: `python:3.12.16-slim-trixie@sha256:5b5fe805…` (2026-11-28) mindkét lépcsőben, `ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0…` (2026-11-17). A Python-digest megegyezik az előző `3.12-slim` taggel.
+- `ci.yml` `image` job: push és PR esetén is fut. Lépései: `docker build`, `install-tools.sh trivy syft`, Trivy (`CRITICAL`, `--ignore-unfixed`, `--exit-code 1`), Syft SPDX JSON, `actions/upload-artifact` v7.0.2 (`cf430e030ddbb5b0abf93d22962f4752f3646cd9`, 2026-10-07), artifact `sbom-<SHA>`. A GHCR-login és a `docker push` csak main-pushnál fut. A `docker/setup-buildx-action` és a `docker/build-push-action` kikerült.
+- 0009 kiegészítve: image-vizsgálat és SBOM, a `packages: write` kompromisszum, a Trivy-kivétel szabálya, a base image-ek és a frissítés módja. 0003-ban hivatkozás a változásra. README „CI és image”.
+
+**Hibák**
+- A változott fájlokra futtatott `gitleaks dir` több útvonalat kapott, de csak egyet fogad, ezért a teljes munkakönyvtárat vizsgálta, és a helyi, gitignore-olt `.env` jelszavát jelezte (`generic-api-key`, kitakarva). Ez nincs Gitben. Mappánként újrafuttatva: nincs találat.
+
+**Ellenőrzés**
+- `docker build` a rögzített digestekkel: cache-ből (0,45 mp), vagyis ugyanaz a base; 180 MB, a source label megvan. A konténer `--read-only` mellett elindul, `/health/live` `{"status":"ok",…}`; a worker modul betölthető (szabályverzió 1).
+- Trivy (a CI parancsával) a saját image-re: exit 0. Tájékoztatásul az előzetes próbában 56 HIGH (47 javítás nélküli, 9 javítható); a küszöb a SPEC szerint csak a kritikus.
+- Negatív Trivy-próba: `python:3.12.10-slim-bookworm` (2025-05-22, `--image-src remote`): „Total: 7 (CRITICAL: 7)”, exit 1.
+- Syft: SPDX-2.3, 118 csomag, köztük `fastapi 0.166.0`, `psycopg 3.3.9`, `python 3.12.16`; 2,4 MB.
+- A workflow YAML beolvasva: jobok `test, e2e, image, deploy-dev`; az `image`-nek nincs job-feltétele, a login lépésé és a push lépésé `github.event_name == 'push' && github.ref == 'refs/heads/main'`; a `deploy-dev` változatlan; minden `uses` 40 jegyű SHA.
+- `uv run --env-file .env pytest -q`: 144 passed; ruff hibátlan; `gitleaks git`: no leaks found.
 - CI-ban még nem futott: a push után derül ki.
 
 **Felhasználói megjegyzések**

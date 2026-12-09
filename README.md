@@ -70,7 +70,15 @@ docker compose stop api worker        # leállítás (a db marad); adatokkal egy
 - A sima `uv run pytest` az `e2e/` mappát nem futtatja.
 
 ## CI és image
-- Workflow: [.github/workflows/ci.yml](.github/workflows/ci.yml). Minden pushra és PR-re teszt, lint és E2E (Compose-stack); main-en image build és push, csak ha a teszt és az E2E is zöld.
+- Workflow: [.github/workflows/ci.yml](.github/workflows/ci.yml). Minden pushra és PR-re teszt, lint, E2E (Compose-stack), majd image build, Trivy-vizsgálat (kritikus, javítható hibánál a CI elbukik) és SBOM. Main-en ezután push a GHCR-be és dev-telepítés.
+- SBOM (SPDX JSON): minden futás `sbom-<SHA>` artifactja. Letöltés: `gh run download <futás-azonosító> -n sbom-<SHA>`.
+- Titokkeresés: a [.github/workflows/secrets.yml](.github/workflows/secrets.yml) (gitleaks) minden pushnál és PR-nél.
+- Helyben ugyanígy (az image neve tetszőleges):
+  ```bash
+  docker build -t koltes:dev .
+  .tools/bin/trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 koltes:dev
+  .tools/bin/syft docker:koltes:dev -o spdx-json=sbom.spdx.json
+  ```
 - Image: `ghcr.io/bencebenko21/koltes-elemzo:sha-<teljes commit SHA>` (publikus, bejelentkezés nélkül lehúzható).
 
 ## Munkafolyamat (GitOps)

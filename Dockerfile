@@ -1,6 +1,9 @@
+# A base image-ek digestre rögzítve, legalább 7 napos kiadás (frissítés: docs/decisions/0009):
+# python 3.12.16-slim-trixie (2026-11-28), uv 0.13.9 (2026-11-17)
+
 # 1. lépcső: függőségek és a csomag telepítése uv-vel, a uv.lock szerint
-FROM python:3.12-slim AS build
-COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /bin/uv
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build
+COPY --from=ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 # előbb csak a függőségek, hogy a kódváltozás ne érvénytelenítse ezt a réteget
@@ -10,7 +13,7 @@ COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 
 # 2. lépcső: futtatás, uv és build eszközök nélkül, nem-root felhasználóval
-FROM python:3.12-slim
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 RUN useradd --system --uid 10001 --no-create-home app
 COPY --from=build /app/.venv /app/.venv
 # a kategóriaszabályok (SPEC 9.2); a RULES_FILE alapértéke a WORKDIR-hez képest rules/categories.toml

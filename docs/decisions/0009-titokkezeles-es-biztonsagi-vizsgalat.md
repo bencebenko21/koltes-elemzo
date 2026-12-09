@@ -1,7 +1,7 @@
 # 0009: Titokkezelés és biztonsági vizsgálat (gitleaks, Trivy, Syft)
 
 - Dátum: 2026-12-09
-- Állapot: elfogadva (M3/a: eszközök, gitleaks, titokkezelés; az M3/b a Trivy, az SBOM és a base image-ek részével egészíti ki)
+- Állapot: elfogadva (M3/a: eszközök, gitleaks, titokkezelés; M3/b: Trivy, SBOM, base image-ek, CI-jogosultság)
 
 ## Kontextus
 A SPEC 6 és 9.8 szerint:
@@ -43,6 +43,47 @@ Az eszközverziók rögzítettek, és csak legalább 7 napos kiadás használhat
 - Helyben: a `.env` gitignore-olt, Gitben csak a `.env.example` van, üres jelszóval. A jelszót a README parancsa generálja kiírás nélkül.
 - Kubernetesben: a `koltes-db` Secretet a `scripts/db-secret.sh` hozza létre, a bootstrap hívja (0008). Gitben nincs Secret-manifest, ezért az Argo CD nem kezeli.
 - CI-ban: a `GITHUB_TOKEN` jobonként minimális jogosultsággal fut; más titok nincs. A CI Postgres-jelszava szándékosan nem titok (0006).
+
+### Image-vizsgálat és SBOM a CI-ban (M3/b)
+- Az `image` job minden pushnál és PR-nél fut (`needs: [test, e2e]`), lépései:
+  1. `docker build` (tag `sha-<SHA>`);
+  2. **Trivy:** `trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1`, a táblázat a job naplójában;
+  3. **Syft:** `syft docker:<image> -o spdx-json=sbom.spdx.json`, majd `actions/upload-artifact` (v7.0.2, 2026-10-07, commit `cf430e030ddbb5b0abf93d22962f4752f3646cd9`), artifact `sbom-<SHA>`, a GitHub alapértelmezett megőrzési idejével;
+  4. **csak main-pushnál:** GHCR-login és `docker push`.
+- A GHCR-be pontosan az az image kerül, amit a Trivy átvizsgált és amiből az SBOM készült; nincs újraépítés.
+- A Trivy sebezhetőség-adatbázisa futáskor töltődik le, mert frissnek kell lennie, ezért nincs rögzítve. Ugyanaz az image egy későbbi futásban új CVE miatt elbukhat; ez szándékos.
+- A `docker/setup-buildx-action` és a `docker/build-push-action` kikerült: a sima `docker build` és `docker push` elég, így két külső action-nel kevesebb fut.
+
+### Kompromisszum: `packages: write` PR-en is
+- A GitHub Actions jogosultsága job szintű, lépésenként nem adható meg. Az `image` job PR-en is fut (build, vizsgálat, SBOM), ezért a `packages: write` PR-futásban is megvan a tokenben.
+- Miért elfogadható:
+  - PR-nél a GHCR-login és a push lépés nem fut (`if: github.event_name == 'push' && github.ref == 'refs/heads/main'`);
+  - forkból jövő PR-nél a GitHub a `GITHUB_TOKEN`-t mindenképp csak olvashatóra korlátozza;
+  - a saját repóban PR-t nyitni amúgy is csak írási joggal lehet.
+- A szigorúbb változat egy külön, csak main-en futó `publish` job lenne `packages: write`-tal. Ehhez a vizsgált image-et (kb. 180 MB) `docker save`-vel artifactként kellene átadni, vagy újra kellene építeni, és akkor nem pontosan a vizsgált image kerülne ki. Az egyszerűség és a „vizsgált = kiadott” elv miatt maradt az egy job.
+
+### Trivy-kivétel csak jóváhagyással
+- `.trivyignore` (vagy bármilyen Trivy-kivétel, küszöblazítás) csak a projekt gazdájának kifejezett jóváhagyásával kerülhet be, indoklással és dátummal.
+- Kritikus találatnál a sorrend:
+  1. a base image digestjének frissítése egy legalább 7 napos kiadásra (lásd lent);
+  2. ha a hiba Python-függőségben van, a függőség frissítése (szintén legalább 7 napos kiadás);
+  3. csak ha egyik sem segít: kivétel-javaslat a gazdának, a CVE-vel, az érintett csomaggal és az indoklással.
+
+### Base image-ek digestre rögzítve
+| Image | Tag | Kiadva | Digest (multi-arch index) |
+|---|---|---|---|
+| Python | `python:3.12.16-slim-trixie` | 2026-11-28 | `sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016` |
+| uv | `ghcr.io/astral-sh/uv:0.13.9` | 2026-11-17 | `sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d` |
+
+- A Python-digest megegyezik az előtte használt `python:3.12-slim` taggel (a build cache-ből jött), tehát a tartalom nem változott, csak rögzült.
+- A uv verziója egyezik a CI `setup-uv` beállításával (0.13.9); a kettőt együtt érdemes frissíteni.
+- **A frissítés módja:**
+  1. új tag kiválasztása, aminek a kiadása (Docker Hub `last_updated`, illetve a uv GitHub-kiadása) legalább 7 napos;
+  2. a digest lekérése: `docker buildx imagetools inspect <image>:<tag>` (`Digest:` sor);
+  3. a Dockerfile `FROM`/`COPY --from` sorainak és a fejléc-megjegyzés dátumainak cseréje;
+  4. helyben `docker build`, Trivy (`--severity CRITICAL --ignore-unfixed --exit-code 1`), és az app indítása;
+  5. napló, PR, a CI zöld.
+- Hátrány: a base image biztonsági javításai nem jönnek automatikusan, csak a digest frissítésével. Ezt a Trivy jelzi, ha kritikus.
 
 ## Következmények
 - Eszközfrissítés: az új verzió kiadási dátumának legalább 7 napja kell legyen. A frissítés lépései:
