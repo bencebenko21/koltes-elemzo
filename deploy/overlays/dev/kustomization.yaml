@@ -1,0 +1,9 @@
+# A newTag sort M1/c2-től a CI frissíti minden main pushnál (SPEC 9.7).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dev
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/bencebenko21/koltes-elemzo
+    newTag: sha-def80b382bb1ac0af7ee5794ceccab7c37ccd32d

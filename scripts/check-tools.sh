@@ -5,6 +5,9 @@
 # A későbbi mérföldkövek és az opcionális eszközök hiánya csak figyelmeztetés.
 set -uo pipefail
 
+# a scripts/install-tools.sh által telepített, rögzített verziójú eszközök előnyt élveznek
+export PATH="$(cd "$(dirname "$0")/.." && pwd)/.tools/bin:$PATH"
+
 target="${1:-M0}"
 if [[ ! "$target" =~ ^M[0-7]$ ]]; then
   echo "Hibás paraméter: '$target' (várt: M0..M7)" >&2

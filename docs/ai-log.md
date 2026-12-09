@@ -109,3 +109,26 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M1/c1 (kind, Argo CD, dev környezet)
+
+**Kérés**
+- M1/c terve, majd jóváhagyás után az M1/c1 megvalósítása. A felhasználó kiegészítései: `readOnlyRootFilesystem` mellé `emptyDir` a `/tmp`-re, ha kell (ellenőrizve); az Argo CD admin jelszava sehova nem kerül, csak a lekérdezés módja a README-be; a `GIT_SHA` build-arg (c2) a Dockerfile végére megy. A bootstrapet Claude futtatja, de csak a scriptek átnézése, a commit és a push után.
+
+**Eredmény**
+- A PR #1 merge-e után a main CI-je zöld (`test`, `image`), az image `sha-def80b3…` létezik.
+- A GitHub webes merge commitja (`def80b3`) a felhasználó személyes címével készült (a committer `GitHub <noreply@github.com>`). Döntés: a commit marad, a felhasználó bekapcsolja a GitHubon az e-mail-cím elrejtését.
+- Az M1/c két commitra bontva: c1 (fürt, Argo CD, manifestek, kézi kezdő tag) és c2 (CI visszacommit, látható próbaváltozás).
+- Rögzített verziók (mind legalább 7 napos): kind v0.33.0 (2026-08-26), node `kindest/node:v1.37.0` digesttel, kubectl v1.37.3 (2026-11-25; a v1.37.4 aznapi volt), Argo CD v3.6.4 (2026-12-02). Checksumok a hivatalos forrásokból a `scripts/versions.env`-ben.
+- `/tmp`-ellenőrzés: `docker run --read-only` mellett az app elindul és válaszol, de a Python `tempfile` hibát ad (`No usable temporary directory`). Ezért a Deploymentben `emptyDir` (64 Mi) van a `/tmp`-re.
+- Új fájlok: `scripts/versions.env`, `scripts/install-tools.sh`, `scripts/bootstrap.sh`, `deploy/kind-config.yaml`, `deploy/base/`, `deploy/overlays/dev/`, `deploy/argocd/app-dev.yaml`, döntés 0004; README Kubernetes rész; `check-tools.sh` a `.tools/bin`-t is nézi.
+
+**Hibák**
+- (a bootstrap futtatása után kiegészítendő)
+
+**Ellenőrzés**
+- `bash -n` mindhárom scriptre; `kubectl kustomize deploy/overlays/dev` (namespace `dev`, image `sha-def80b3…`). A `shellcheck` nincs telepítve, azzal nem ellenőriztük.
+- A bootstrap és az Argo CD szinkron a push után következik.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

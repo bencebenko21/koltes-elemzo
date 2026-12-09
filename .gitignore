@@ -15,3 +15,6 @@ build/
 # Helyi kimenetek
 *.dump
 sbom*.json
+
+# Helyi eszközök (scripts/install-tools.sh)
+.tools/

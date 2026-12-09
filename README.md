@@ -3,7 +3,7 @@
 [![ci](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml/badge.svg)](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml)
 
 Banki kivonatszerű CSV feltöltése, validálása, kategorizálása és havi összesítése.
-Követelmények: [SPEC.md](SPEC.md). Állapot: **M1 folyamatban** (a: health app és Docker image; b: CI és GHCR).
+Követelmények: [SPEC.md](SPEC.md). Állapot: **M1 folyamatban** (a: health app és Docker image; b: CI és GHCR; c1: kind, Argo CD, dev környezet).
 
 ## Előfeltételek
 - Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/)
@@ -34,6 +34,24 @@ Az M1-ben csak a `/health/live` és a `/health/ready` létezik. A ready az M2-ig
 ## CI és image
 - Workflow: [.github/workflows/ci.yml](.github/workflows/ci.yml). Minden pushra és PR-re teszt és lint; main-en image build és push.
 - Image: `ghcr.io/bencebenko21/koltes-elemzo:sha-<teljes commit SHA>` (publikus, bejelentkezés nélkül lehúzható).
+
+## Helyi Kubernetes (kind + Argo CD)
+Kell hozzá: Docker. A `kind` és a `kubectl` rögzített verzióját a script tölti le a `.tools/bin` alá (sudo nélkül).
+```bash
+scripts/bootstrap.sh            # fürt + Argo CD + dev Application; többször is futtatható
+export PATH="$PWD/.tools/bin:$PATH"
+kubectl --context kind-koltes -n argocd get application koltes-dev   # Synced / Healthy
+kubectl --context kind-koltes -n dev port-forward svc/api 8000:80    # másik terminálban:
+curl localhost:8000/health/live
+```
+- Verziók és checksumok: [scripts/versions.env](scripts/versions.env).
+- Az Argo CD a GitHubról olvassa a `deploy/overlays/dev`-et (kb. 3 percenként), ezért csak a pusholt változás jelenik meg.
+- Argo CD felület: `kubectl --context kind-koltes -n argocd port-forward svc/argocd-server 8080:443`, majd `https://localhost:8080`, felhasználó `admin`. A kezdeti jelszó lekérdezése (a jelszót ne írd fájlba):
+  ```bash
+  kubectl --context kind-koltes -n argocd get secret argocd-initial-admin-secret \
+    -o jsonpath='{.data.password}' | base64 -d; echo
+  ```
+- A fürt törlése: `.tools/bin/kind delete cluster --name koltes`.
 
 ## Hibaelhárítás
 - **A push elutasítva a workflow-fájl miatt** (`refusing to allow an OAuth App to create or update workflow ... without workflow scope`): a `gh` tokenjéből hiányzik a `workflow` jogosultság. Javítás: `gh auth refresh -s workflow`, majd újra `git push`.
