@@ -17,3 +17,8 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER 10001
 EXPOSE 8000
 CMD ["uvicorn", "koltes.api:app", "--host", "0.0.0.0", "--port", "8000"]
+
+# a futó commit azonosítója (a CI adja: --build-arg GIT_SHA=<sha>);
+# a fájl végén, hogy a változó érték csak az utolsó réteget érvénytelenítse
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA

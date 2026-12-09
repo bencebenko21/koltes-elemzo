@@ -124,11 +124,41 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 - Új fájlok: `scripts/versions.env`, `scripts/install-tools.sh`, `scripts/bootstrap.sh`, `deploy/kind-config.yaml`, `deploy/base/`, `deploy/overlays/dev/`, `deploy/argocd/app-dev.yaml`, döntés 0004; README Kubernetes rész; `check-tools.sh` a `.tools/bin`-t is nézi.
 
 **Hibák**
-- (a bootstrap futtatása után kiegészítendő)
+- Nem volt (a bootstrap elsőre lefutott, lásd az M1/c2 bejegyzést).
 
 **Ellenőrzés**
 - `bash -n` mindhárom scriptre; `kubectl kustomize deploy/overlays/dev` (namespace `dev`, image `sha-def80b3…`). A `shellcheck` nincs telepítve, azzal nem ellenőriztük.
-- A bootstrap és az Argo CD szinkron a push után következik.
+- A push utáni ellenőrzés (bootstrap, Argo CD szinkron) eredményei: lásd az M1/c2 bejegyzést.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M1/c2 (CI visszacommit, automatikus telepítés devbe)
+
+**Kérés**
+- M1/c2: CI `deploy-dev` job (visszacommit a dev overlayba), `GIT_SHA` build-arg a Dockerfile végén, `commit` mező a `/health/live`-ban. A felhasználó kiegészítései: a végső próba kimenetei a `docs/evidence/m1-gitops.md`-be is kerüljenek; ebben a bejegyzésben legyen rögzítve a c1 push utáni ellenőrzés; commit előtt helyi ellenőrzés, a pusht a felhasználó futtatja.
+
+**A c1 push utáni ellenőrzés (elvégezve, a c2 előtt)**
+- A c1 push után (a felhasználó pusholta) a CI zöld (`test`, `image`).
+- `scripts/bootstrap.sh` első futás: kind és kubectl letöltve és checksummal ellenőrizve, fürt létrehozva, Argo CD telepítve, `koltes-dev` létrehozva; 1 perc 55 mp.
+- Második futás: letöltés nélkül (`checksum egyezik`), `namespace/argocd unchanged`, `application.argoproj.io/koltes-dev unchanged`; 2 mp, exit 0.
+- `kubectl -n argocd get application koltes-dev`: `Synced`, `Healthy`, revízió `25c4991…` (a c1 commit).
+- A `dev` namespace-ben az `api` Deployment 1/1, image `sha-def80b3…`; port-forwarddal `/health/live` és `/health/ready`: `{"status":"ok"}`.
+- A podban: uid 10001, a gyökér csak olvasható (`Read-only file system`), a `/tmp` írható (emptyDir).
+- `scripts/check-tools.sh M1`: exit 0 (a kind a `.tools/bin`-ből).
+
+**Eredmény**
+- `Dockerfile` vége: `ARG GIT_SHA=unknown`, `ENV GIT_SHA=$GIT_SHA`; a CI `build-args: GIT_SHA=${{ github.sha }}`.
+- `/health/live`: `{"status":"ok","commit":"<GIT_SHA>"}`; két új teszt (beállított és hiányzó `GIT_SHA`).
+- CI `deploy-dev` job (csak main push, `contents: write`): `sed` cseréli a `newTag`-et, `grep` ellenőrzi, commit a `github-actions[bot]` noreply címével, `git pull --rebase`, push.
+- `docs/decisions/0005-gitops-argocd.md`; README: „Munkafolyamat (GitOps)” rész és hibaelhárítás a `git pull --rebase`-ről.
+
+**Hibák**
+- (a push utáni próba után kiegészítendő)
+
+**Ellenőrzés**
+- Helyben: lásd a commit előtti kimeneteket (pytest, ruff, docker build a `GIT_SHA`-val, cache-próba); a `sed` lépést egy másolaton szimuláltuk (helyes csere, és rossz formátumú sornál a `grep` miatt exit 1).
+- A push utáni végső próba kimenetei: `docs/evidence/m1-gitops.md` (a push után készül).
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->

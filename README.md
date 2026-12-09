@@ -3,7 +3,7 @@
 [![ci](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml/badge.svg)](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml)
 
 Banki kivonatszerű CSV feltöltése, validálása, kategorizálása és havi összesítése.
-Követelmények: [SPEC.md](SPEC.md). Állapot: **M1 folyamatban** (a: health app és Docker image; b: CI és GHCR; c1: kind, Argo CD, dev környezet).
+Követelmények: [SPEC.md](SPEC.md). Állapot: **M1 folyamatban** (a: health app és Docker image; b: CI és GHCR; c1: kind, Argo CD, dev környezet; c2: automatikus telepítés devbe).
 
 ## Előfeltételek
 - Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/)
@@ -35,6 +35,12 @@ Az M1-ben csak a `/health/live` és a `/health/ready` létezik. A ready az M2-ig
 - Workflow: [.github/workflows/ci.yml](.github/workflows/ci.yml). Minden pushra és PR-re teszt és lint; main-en image build és push.
 - Image: `ghcr.io/bencebenko21/koltes-elemzo:sha-<teljes commit SHA>` (publikus, bejelentkezés nélkül lehúzható).
 
+## Munkafolyamat (GitOps)
+- Main-re pusholáskor a CI tesztel, image-et épít, majd **saját commitot pushol a main-re** („deploy(dev): sha-…”), ami a dev overlay image tag-jét frissíti. Az Argo CD ezt kb. 3 percen belül telepíti a `dev` namespace-be.
+- Ezért helyben **push előtt mindig `git pull --rebase`**, különben a push elutasítva (non-fast-forward).
+- Melyik commit fut a devben: `curl localhost:8000/health/live` → `{"status":"ok","commit":"<SHA>"}`.
+- Részletek: [docs/decisions/0005-gitops-argocd.md](docs/decisions/0005-gitops-argocd.md).
+
 ## Helyi Kubernetes (kind + Argo CD)
 Kell hozzá: Docker. A `kind` és a `kubectl` rögzített verzióját a script tölti le a `.tools/bin` alá (sudo nélkül).
 ```bash
@@ -54,6 +60,7 @@ curl localhost:8000/health/live
 - A fürt törlése: `.tools/bin/kind delete cluster --name koltes`.
 
 ## Hibaelhárítás
+- **A `git push` elutasítva (`rejected … non-fast-forward` / `fetch first`):** közben a CI visszacommitolt a main-re. Javítás: `git pull --rebase`, majd újra `git push`.
 - **A push elutasítva a workflow-fájl miatt** (`refusing to allow an OAuth App to create or update workflow ... without workflow scope`): a `gh` tokenjéből hiányzik a `workflow` jogosultság. Javítás: `gh auth refresh -s workflow`, majd újra `git push`.
 - **A `docker pull` jogosultsági hibát ad a GHCR-ről:** a csomag privát. GitHub → Packages → koltes-elemzo → Package settings → Change visibility → Public.
 
