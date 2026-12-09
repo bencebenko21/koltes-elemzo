@@ -30,16 +30,28 @@ uv run ruff format --check .   # formázás ellenőrzése
 - Az adatbázis leállítása: `docker compose stop db`; törlése az adatokkal együtt: `docker compose down -v`.
 
 ## Futtatás helyben
+Az API és a worker külön folyamat; mindkettő a `.env` szerinti adatbázist használja (előtte: `docker compose up -d db`).
 ```bash
-uv run uvicorn koltes.api:app --reload          # http://localhost:8000/health/live
+uv run --env-file .env alembic upgrade head                 # séma
+uv run --env-file .env uvicorn koltes.api:app --reload      # API: http://localhost:8000/
+uv run --env-file .env python -m koltes.worker              # worker (másik terminálban; Ctrl+C: leáll)
 ```
-Docker image-ként:
+Kipróbálás (az oldal a `/` címen egy feltöltő űrlap is):
+```bash
+curl -F file=@adat.csv localhost:8000/api/uploads           # 202 {"id": "...", "status": "queued"}
+curl localhost:8000/api/uploads/<id>                        # állapot és soronkénti hibák
+curl localhost:8000/api/uploads/<id>/report                 # havi összesítő (csak done állapotban)
+curl localhost:8000/health/ready                            # 200, ha az adatbázis elérhető, különben 503
+```
+- Azonos tartalmú fájl újrafeltöltése: `200` a meglévő azonosítóval (technikai hiba után `202`, újra a sorban).
+- 1 MiB feletti fájl: `413`; hiányzó fájl: `400`.
+
+Docker image-ként (ugyanaz az image az API-hoz és a workerhez):
 ```bash
 docker build -t koltes:dev .
-docker run --rm -p 8000:8000 koltes:dev
-curl localhost:8000/health/live                 # {"status":"ok"}
+docker run --rm --network host --env-file .env koltes:dev                          # API
+docker run --rm --network host --env-file .env koltes:dev python -m koltes.worker  # worker
 ```
-Az M1-ben csak a `/health/live` és a `/health/ready` létezik. A ready az M2-ig mindig 200-at ad, utána az adatbázist is ellenőrzi.
 
 ## CI és image
 - Workflow: [.github/workflows/ci.yml](.github/workflows/ci.yml). Minden pushra és PR-re teszt és lint; main-en image build és push.

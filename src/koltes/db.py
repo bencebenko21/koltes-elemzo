@@ -14,8 +14,12 @@ URL = "postgresql+psycopg://"
 
 
 def make_engine(**kwargs: Any) -> Engine:
-    """Engine a libpq környezeti változók alapján."""
-    return create_engine(URL, pool_pre_ping=True, **kwargs)
+    """Engine a libpq környezeti változók alapján.
+
+    `hide_parameters`: a hibaszövegekben és naplókban nem jelennek meg az SQL-paraméterek
+    (pl. a feltöltött CSV leírásai).
+    """
+    return create_engine(URL, pool_pre_ping=True, hide_parameters=True, **kwargs)
 
 
 def make_sessionmaker(engine: Engine) -> sessionmaker[Session]:

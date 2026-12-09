@@ -1,0 +1,47 @@
+# 0007: API, worker és méretkorlát
+
+- Dátum: 2026-12-09
+- Állapot: elfogadva (M2/c1; a teljes Compose és az E2E az M2/c2-ben egészíti ki)
+
+## Kontextus
+Az M2/c köti össze a CSV-ellenőrzést, a kategorizálást és a job-sort egy HTTP API-val és egy
+háttér-workerrel (SPEC 4, 9.3-9.5). A feltöltés `multipart/form-data`, a fájl legfeljebb 1 MiB.
+
+## Döntés
+- **python-multipart 0.0.34** (2026-11-16; a döntés napján ez a legfrissebb, és több mint 7 napos).
+  A Starlette ezzel dolgozza fel a `multipart/form-data` kérést (`UploadFile`); a FastAPI csak a
+  `standard` extrában hozná, a többi függőség ott nem kell. Nincs saját függősége; Apache-2.0,
+  forrás: `github.com/Kludex/python-multipart`.
+- **Méretkorlát két lépésben:**
+  1. a feltöltési útvonal saját route-osztálya (`UploadLimitRoute`, csak a `POST /api/uploads`-ra):
+     ha a `Content-Length` nagyobb, mint 1 MiB + 16 KiB (tűrés a multipart-határolókra és -fejlécekre),
+     azonnal `413`, a törzs beolvasása nélkül. Nem middleware, hogy más kérést ne érintsen; az útvonal
+     kezelője elé kerül, mert a FastAPI a form-törzset a végpont függvénye előtt dolgozza fel.
+     Érvénytelen fejléc (nem csak ASCII számjegy, pl. `abc`, `-1`, `²`): `400`; 18 jegynél hosszabb szám:
+     `413` (a Python `int()` 4300 jegy felett hibát dobna). A uvicorn az érvénytelen fejlécet már maga
+     elutasítja (400); ez az ellenőrzés a második védvonal;
+  2. a végpont legfeljebb 1 048 577 bájtot olvas a fájlból; ha ennyi megvan, `413`. Ez dönt a fejléc
+     nélküli (chunked) kérésnél és a tűrésen belüli, de túl nagy fájlnál.
+  Ilyenkor feltöltés nem jön létre. Chunked kérésnél a Starlette a teljes törzset feldolgozza (1 MB felett
+  a `/tmp`-be ír), mielőtt a végpont dönt; ezt a kis alkalmazásnál elfogadjuk.
+- **Hibaválaszok:** a saját hibák rögzített szövegűek; nem kezelt kivételnél a válasz csak
+  `Internal Server Error` (a Starlette alapértéke, debug mód nélkül), SQL vagy traceback nélkül.
+- **Érzékeny adat a naplóban:** az engine `hide_parameters=True` beállítással fut, így a SQLAlchemy
+  hibaszövegei és naplói nem tartalmazzák az SQL-paramétereket (a CSV leírásait). A worker csak
+  job-azonosítót, állapotot és darabszámot naplóz; kivételnél csak a típusát, a szövegét és a tracebacket
+  nem, mert azok CSV-tartalmat hordozhatnak. Ára: a hibakereséshez a job azonosítójával kell a hibát
+  helyben reprodukálni.
+- **Azonosító:** a nem UUID formájú azonosító is `404`, nem a FastAPI alap `422`-je, mert a SPEC 9.5
+  szerint ismeretlen azonosítóra `404` jár.
+- **Worker:** külön folyamat ugyanabból az image-ből (`python -m koltes.worker`). Körönként egy
+  tranzakcióban visszasorolja a beragadt jobokat és felvesz egyet, ezt azonnal commitolja; a
+  feldolgozás eredményét egy második tranzakció írja. Üres sornál 1 mp-et vár (SPEC 9.4).
+  Váratlan hibánál `retry_or_fail`; adatbázis-hibánál naplóz és tovább fut.
+  SIGTERM/SIGINT esetén a folyamatban lévő jobot befejezi, utána kilép.
+- **Naplózás:** most egyszerű szöveg a job-azonosítóval; a JSON log és a metrikák az M5-ben jönnek.
+
+## Következmények
+- Az API és a worker egymástól függetlenül skálázható és indítható újra; csak az adatbázison át
+  kommunikálnak.
+- A `/health/ready` már az adatbázist ellenőrzi (`SELECT 1`, 3 mp-es kapcsolódási időkorlát), ezért a
+  Kubernetesben a Postgres nélküli telepítés nem lesz ready (az M2/d ezért kell a merge előtt).

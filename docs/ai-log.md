@@ -240,7 +240,66 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 - `docker compose config -q`; a `db` konténer `healthy`.
 - `docker build`, majd `docker run --read-only --network host --env-file .env koltes:dev`: `alembic heads` → `0001 (head)`, `alembic upgrade head` lefut, `alembic current` → `0001 (head)`.
 - `scripts/check-tools.sh M2`: exit 0.
-- A CI-ban (Postgres service-szel) még nem futott: a push után derül ki.
+- CI (a felhasználó pusholta a `6492bd8`-at; PR-futás `48380081504`): `test` 26 mp, zöld; a log szerint „postgres service is healthy.”, `93 passed`, ruff hibátlan; az `image` és a `deploy-dev` kimaradt (PR).
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M2/c terv és M2/c1 (API, worker)
+
+**Kérés**
+- Az M2/c terve a korábban jóváhagyott irány szerint, a python-multipart kiadási dátumával; szeletenként jóváhagyás.
+- A felhasználó döntései: a c) két commitban (c1: API + worker + tesztek; c2: teljes Compose, E2E, CI); kiegészítés a c1-be: a `POST /api/uploads` előtt `Content-Length`-ellenőrzés (1 MiB + kis tűrés felett azonnal 413, a törzs feldolgozása nélkül), teszttel; fejléc nélkül maradjon a `read(1 048 577)` ellenőrzés.
+
+**Eredmény**
+- Függőség: `python-multipart` 0.0.34 (2026-11-16, a legfrissebb, 23 napos). A lockba pontosan 1 új csomag került (régi és új névlista `comm`-különbsége).
+- `src/koltes/api.py`:
+  - `GET /` feltöltő űrlap;
+  - `POST /api/uploads`: 202 / 200 (9.3), 400, 413; a `Content-Length` előszűrés tűrése 16 KiB;
+  - `GET /api/uploads/{id}`, `/report` (404, 409);
+  - `/health/ready`: `SELECT 1`, hibánál 503.
+- A nem UUID formájú azonosító is 404 (nem 422).
+- `src/koltes/worker.py`: `process_one` (felvétel és eredmény külön tranzakcióban, váratlan hibánál `retry_or_fail`), `run()` 1 mp-es lekérdezéssel, SIGTERM/SIGINT-re a folyamatban lévő job után leáll.
+- Tesztek: `tests/test_api.py` (16), `tests/test_worker.py` (6); a `tests/test_health.py` mindig-200-as `ready` tesztje helyett egy 503-as (DB nélkül) és egy 200-as (DB-vel, a `test_api.py`-ban). Ez az M1-ben jelzett ideiglenes állapot pótlása, nem lazítás.
+- `docs/decisions/0007-api-worker-compose.md`, README „Futtatás helyben”, CLAUDE.md „Futtatás”.
+- A munkafában maradt M2/b-naplósor (a zöld CI-futás) is ebbe a commitba kerül.
+
+**Hibák**
+- Az első ruff-futás 4 hibát adott (3 túl hosszú sor; B008: `File(None)` alapértékként). Javítás: sortörések, `Annotated[UploadFile | None, File()] = None`.
+- A kézi próbánál a `pkill -f` a saját shellt is leállította (a minta a parancssorban is szerepelt), ezért a kimenet megszakadt. Az API-t utána PID alapján állítottuk le; a worker naplója szerint a SIGTERM rendben lefutott.
+
+**Ellenőrzés**
+- `uv run --env-file .env pytest -q`: 115 passed.
+- A `Content-Length` teszt valóban a middleware-t méri: a feltételt ideiglenesen `False`-ra cserélve a teszt elbukott (`assert [True] == []`, a törzs beolvasódott), visszaállítva zöld.
+- Leállított DB-vel: `uv run pytest -q -m "not integration"`: 73 passed, 42 deselected, exit 0 (benne az 503-as teszt); a sima `uv run pytest` egyértelmű üzenettel leáll.
+- `uv run ruff check .`, `uv run ruff format --check .`: hibátlan.
+- Kézi próba (uvicorn és worker helyben, curl):
+  - ready 200;
+  - helyes CSV: 202, majd `done`, a riport helyes;
+  - hibás CSV: `failed`, `[{"line":2,"message":"érvénytelen összeg: 'abc' (pl. -1234.50)"}]`, a riport 409;
+  - fájl nélkül 400; 1,1 MB: 413;
+  - a worker SIGTERM után: „leállás a folyamatban lévő job után”, „worker leállt”.
+- `docker build`, majd `docker run --read-only --tmpfs /tmp --network host --env-file .env koltes:dev python -m koltes.worker`: elindul (szabályverzió 1), SIGTERM-re leáll; az image-ben `python_multipart 0.0.34`.
+- CI-ban még nem futott: a push után derül ki.
+
+**Átnézés után** (a felhasználó három pontja)
+1. *A Content-Length szűrés csak a `POST /api/uploads`-ra vonatkozzon, érvénytelen fejlécre ne legyen 500.*
+   - A middleware minden kérésen lefutott (belül szűrt az útvonalra), és két esetben 500-at adott volna:
+     - a `²` latin-1 fejlécnél, mert az `isdigit()` igaz, az `int()` hibát dob;
+     - 4300 jegynél hosszabb számnál.
+   - Javítás: a middleware helyett a feltöltési útvonal saját route-osztálya (`UploadLimitRoute`). A `check_content_length` csak ASCII számjegyet fogad el; érvénytelen fejlécre `400` („érvénytelen Content-Length fejléc”), 18 jegy felett `413`.
+2. *A hibaválaszban ne legyen belső részlet.* A saját hibák rögzített szövegűek. Új teszt: egy SQL-szöveget és paramétert hordozó kivételnél a válasz csak `Internal Server Error`.
+3. *A worker naplója ne írja ki a CSV tartalmát.*
+   - A normál naplósorok eddig is csak azonosítót és darabszámot írtak. A `log.exception` viszont a teljes tracebacket kiírta a kivétel szövegével, és a SQLAlchemy hibaszövege alapból tartalmazza az SQL-paramétereket, vagyis mentéskor a leírásokat is.
+   - Javítás: a worker kivételnél csak a típust naplózza; az engine `hide_parameters=True`.
+- Hibák:
+  - A hibás `Content-Length` első tesztjei rossz okból voltak zöldek: a httpx a `\xb2` bájtot `Â²`-ként adta tovább, a régi middleware ezt figyelmen kívül hagyta, és a végpont „hiányzik a fájl” 400-zal válaszolt.
+  - Javítás: a teszt a pontos hibaüzenetet is ellenőrzi; a `²` és a `١` esetet a `check_content_length` egységtesztje (`tests/test_upload_limit.py`) fedi.
+- Ellenőrzés:
+  - Az új tesztek a javítás előtt elbuktak: a 5000 jegyű fejléc 500-at adott; a naplóban szerepelt a CSV leírása; a `hide_parameters` hamis volt.
+  - Javítás után `uv run --env-file .env pytest -q`: 144 passed; ruff hibátlan.
+  - Valódi uvicorn ellen, nyers sockettel: `abc`, `²` és 5000 jegy → a uvicorn maga ad 400-at („Invalid HTTP request received.”), az app kódja el sem indul; `2000000` → 413 a mi üzenetünkkel; `GET /health/live` `2000000`-es fejléccel → 200. A szerver naplójában nincs traceback.
+  - Az útvonal-hatókör tesztje a régi middleware-rel is zöld lett volna (az is csak erre az útvonalra szűrt); a jövőbeli regressziót védi.
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->

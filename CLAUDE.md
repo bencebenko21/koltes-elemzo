@@ -24,4 +24,4 @@ Minden szelet végén egészítsd ki a `docs/ai-log.md`-t: a kérés, az eredmé
 - Telepítés: `uv python install 3.12 && uv sync`
 - Teszt: `docker compose up -d db`, majd `uv run --env-file .env pytest`; DB nélkül: `uv run pytest -m "not integration"`
 - Lint: `uv run ruff check . && uv run ruff format --check .`
-- Futtatás: M1-től (még nincs alkalmazás)
+- Futtatás: `uv run --env-file .env uvicorn koltes.api:app` (API) és `uv run --env-file .env python -m koltes.worker` (worker)
