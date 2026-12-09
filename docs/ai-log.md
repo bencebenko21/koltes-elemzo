@@ -393,3 +393,28 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 <!-- ide jönnek a saját észrevételeid -->
 - A PR #2-t én merge-eltem véletlenül a webes felületen.
 - A GitHubon bekapcsoltam az e-mail-cím elrejtését („Keep my email addresses private”).
+
+## 2026-12-09: M2/d2 (merge, a dev helyreállása, M2 lezárása)
+
+**Kérés**
+- A PR #3 CI-jának ellenőrzése, a merge előtti `origin/main`-ellenőrzés, majd a felhasználó fast-forward merge-e után a dev ellenőrzése, a bizonyíték (`docs/evidence/m2-kubernetes.md`) és a napló lezárása.
+
+**Eredmény**
+- PR #3 CI (`48396011591`, `0974ff5`): `test` és `e2e` zöld, az `image` és a `deploy-dev` kimaradt.
+- A merge előtt az `origin/main` még az `1eb7cd3`-n volt, és a `0974ff5` őse volt (`git merge-base --is-ancestor`).
+- A felhasználó fast-forwarddal pusholta a main-t (20:21:40Z); merge commit nem készült, a PR #3 „merged” lett.
+- Main CI (`48396758118`): `test` (144 passed), `e2e` (3 passed), `image`, `deploy-dev` zöld; a bot commitja `3132a9f`, rá 0 futás.
+- Az Argo CD 20:24:32Z-kor magától telepítette a `3132a9f`-et: `Synced`, `Healthy`; a `db-0`, az `api` és a `worker` Running, mind a `sha-0974ff5…` image-dzsel (az init container is). A `0974ff5`-öt külön nem telepítette, ezért átmeneti hibás állapot most nem volt.
+- `docs/evidence/m2-kubernetes.md`; README állapotsor: „M2 kész”.
+
+**Hibák**
+- A hurokvédelem első ellenőrzésénél elrontottam a `gh run list --commit` argumentumát (a SHA-t hibásan fűztem össze), ezért a 0 találat értelmetlen volt. A teljes SHA-val újrafuttatva: 0 futás.
+
+**Ellenőrzés**
+- `kubectl -n argocd get application koltes-dev`: `Synced Healthy 3132a9f…`; a szinkron-történetben `1eb7cd3` (20:00:19Z), majd `3132a9f` (20:24:32Z).
+- `kubectl -n dev logs deploy/api -c migrate`: „Running upgrade -> 0001”; az init container egyszer indult újra a DB indulásáig.
+- Port-forward után `/health/live`: `commit` `0974ff5…`; `/health/ready`: `{"status":"ok"}`; `E2E_BASE_URL=http://localhost:8000 uv run pytest e2e -v`: 3 passed.
+- **Az M2 „Kész, ha” feltétele teljesült** (a három folyamat teszttel igazolt helyben, CI-ban és a dev környezetben).
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
