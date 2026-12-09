@@ -339,6 +339,57 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
   - `docker compose build`: exit 0; utána `docker compose up -d --wait`: exit 0, „Building” nélkül; `uv run pytest e2e -q`: 3 passed;
   - `build` nélkül, hiányzó image-nél az `up` egyszer épít, exit 0;
   - `uv run --env-file .env pytest -q`: 144 passed; ruff hibátlan; a `koltes_pgdata` kötet megmaradt.
+- CI (a felhasználó pusholta a `953b309`-et; PR-futás `48390695485`, `gh run watch --exit-status`: exit 0): `test` 24 mp, `e2e` 44 mp, zöld; az `image` és a `deploy-dev` kimaradt (PR). A runneren Docker Compose v2.38.2; a `--wait` az egyszeri `migrate` mellett ott is működött (`migrate` Exited, `api` Healthy), `3 passed`.
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M2/d terv és M2/d1 (Kubernetes: Postgres, Secret, init container, worker)
+
+**Kérés**
+- Az M2/d terve a korábban jóváhagyott irány szerint; két szelet: d1 (manifestek, Secret-script, bootstrap, próba az ideiglenes `m2-test` namespace-ben), d2 (merge, ellenőrzés a dev ellen, bizonyíték).
+- A felhasználó kiegészítései a jóváhagyáskor:
+  - a `db` StatefulSet és a `worker` is kapjon erőforrás-kérést és -korlátot;
+  - PVC-jogosultsági hibánál `fsGroup: 999` mehet, a csak olvasható gyökér nem lazítható;
+  - a fast-forward merge előtt ellenőrizni kell, hogy az `origin/main` nem lépett-e előre az `fd4bcf5` óta; ha igen, megállás.
+- A megállás után: a d1 a frissített mainre épüljön; a `bootstrap.sh` pipefail-hibájának javítása; az idő előtti merge naplózása; a bizonyíték a dev helyreállását is mutassa.
+
+**Az idő előtti merge**
+- A d1 próbája után a dev Application revíziója `1eb7cd3` volt. A `git fetch` szerint a PR #2-t a d) előtt a GitHub webes felületén merge-elték: `ea09b84 Merge pull request #2 from bencebenko21/m2` (20:58 +0100), utána a CI visszacommitolt (`1eb7cd3 deploy(dev): sha-ea09b84`).
+- A merge commit a felhasználó személyes e-mail-címével készült (mint az M1-ben a `def80b3`), és már publikus.
+- Hatás a devben: az új, adatbázist igénylő image Postgres nélkül került ki. Az új `api` pod `/health/ready`-je 503 volt, ezért soha nem lett ready (0/1); a rollout beragadt, az Application `Synced`, `Progressing`, kb. 10 perc után `Degraded`. A régi (M1-es) pod (1/1) végig szolgált, adat nem veszett el.
+- A megállási szabály (az `origin/main` ellenőrzése a merge előtt) ezt jelezte, mielőtt a d1 commitolódott vagy a merge megtörtént volna. Ezt a fürt állapota vetette fel (a vártnál újabb revízió), a `git fetch` igazolta.
+- Döntés: nincs revert. Az `m2` fast-forwarddal az `origin/main`-re lépett, a d1 erre épül, és a d1 helyi fast-forward merge-e állítja helyre a devet.
+
+**Eredmény**
+- `deploy/base/`:
+  - `db-config.yaml`: ConfigMap a nem titkos libpq változókkal;
+  - `postgres.yaml`: headless Service és StatefulSet `db`, 1 Gi PVC, `pg_isready` próbák, uid 999, csak olvasható gyökér `emptyDir`-rel a `/var/run/postgresql` és `/tmp` alatt, erőforrás-korlát;
+  - `deployment.yaml`: `migrate` init container (`alembic upgrade head`), `envFrom` a ConfigMapből és a `koltes-db` Secretből;
+  - `worker.yaml`: worker Deployment, ugyanaz a securityContext, erőforrás-korlát.
+- `scripts/db-secret.sh <namespace>`: a `koltes-db` Secret (`PGPASSWORD`) véletlen jelszóval, csak ha még nincs; a jelszó nem kerül kimenetbe, fájlba vagy argumentumba.
+- `scripts/bootstrap.sh`: az Application előtt a `dev` namespace és a Secret; a `kind get clusters | grep -qx` cső helyett folyamat-behelyettesítés (pipefail mellett a `grep -q` korai kilépése miatt a feltétel tévesen hamis lehetett; a shellcheck SC2337 jelezte).
+- `docs/decisions/0008-kubernetes-postgres.md`, README (Kubernetes rész, hibaelhárítás).
+
+**Hibák**
+- Az ideiglenes overlay első változata abszolút úttal hivatkozott a `deploy/base`-re; a Kustomize ezt elutasítja („new root … cannot be absolute”). Relatív úttal működött.
+- A worker SIGTERM-naplóját először a pod törlése után akartam lekérni, akkor már nem volt elérhető; másodszor a leállítás közben követve (`logs -f`) sikerült.
+
+**Ellenőrzés**
+- `m2-test` namespace (helyben épített `koltes:m2-test` image, `kind load docker-image`, ideiglenes overlay a scratchpadben, Argo CD nélkül):
+  - `scripts/db-secret.sh m2-test` kétszer: „létrehozva”, majd „már létezik, változatlan”; a Secret kulcsai: `['PGPASSWORD']`;
+  - `kubectl apply -k`, a három rollout 26 mp alatt kész; az init container kétszer újraindult, amíg a DB elindult, utána a migráció lefutott („Running upgrade -> 0001”); a worker addig `OperationalError`-t naplózott, de nem állt le;
+  - `fsGroup` nem kellett; uid: api és worker 10001, db 999; mindhárom podban `touch /probe`: „Read-only file system”;
+  - port-forward után `/health/live` (`commit` 953b309…), `/health/ready` `{"status":"ok"}`; `E2E_BASE_URL=http://localhost:8001 uv run pytest e2e -v`: 3 passed;
+  - PVC: egy `done` feltöltés a `db-0` törlése és újraindulása után is `done`, ugyanazzal a PVC-vel;
+  - worker `rollout restart`: „SIGTERM: leállás a folyamatban lévő job után”, „worker leállt”;
+  - az újraindítások után az E2E újra 3 passed; végül `kubectl delete namespace m2-test` (15 mp), a PV is törlődött.
+- `scripts/bootstrap.sh` (a dev Secret létrehozása): exit 0, 2,8 mp; második futás: „már létezik (dev), változatlan”, exit 0.
+- `kubectl kustomize deploy/overlays/dev`: a három app-konténer (az init container is) `sha-ea09b84…`, a Postgres a rögzített digest.
+- `uv run --env-file .env pytest -q`: 144 passed; `uv run ruff check .`, `uv run ruff format --check .`: hibátlan.
+- A dev helyreállítása a merge után: lásd az M2/d2 bejegyzést.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
+- A PR #2-t én merge-eltem véletlenül a webes felületen.
+- A GitHubon bekapcsoltam az e-mail-cím elrejtését („Keep my email addresses private”).

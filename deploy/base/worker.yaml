@@ -1,0 +1,50 @@
+# Háttér-worker: a PostgreSQL job-sort dolgozza fel (SPEC 3, 9.4). SIGTERM-re a folyamatban lévő job után áll le.
+# A 9100-as metrikaport az M5-ben jön.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels:
+    app.kubernetes.io/name: koltes-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: koltes-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: koltes-worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/bencebenko21/koltes-elemzo # a tag-et az overlay adja
+          command: ["python", "-m", "koltes.worker"]
+          envFrom:
+            - configMapRef:
+                name: db-config
+            - secretRef:
+                name: koltes-db
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

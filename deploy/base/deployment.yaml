@@ -19,9 +19,39 @@ spec:
         runAsUser: 10001
         seccompProfile:
           type: RuntimeDefault
+      # séma-migráció az API indulása előtt (SPEC 9.6); ha a DB még nem él, elbukik,
+      # és a Kubernetes újraindítja (backoff)
+      initContainers:
+        - name: migrate
+          image: ghcr.io/bencebenko21/koltes-elemzo # a tag-et az overlay adja
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - configMapRef:
+                name: db-config
+            - secretRef:
+                name: koltes-db
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
       containers:
         - name: api
           image: ghcr.io/bencebenko21/koltes-elemzo # a tag-et az overlay adja
+          envFrom:
+            - configMapRef:
+                name: db-config
+            - secretRef:
+                name: koltes-db
           ports:
             - name: http
               containerPort: 8000

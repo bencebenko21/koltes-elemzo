@@ -19,7 +19,9 @@ fi
 
 # 1. Fürt
 echo "== fürt: $CLUSTER_NAME"
-if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
+# nem csővel: pipefail mellett a grep -q korai kilépése SIGPIPE-ot okozhatna a kind-nak,
+# és a feltétel tévesen hamis lenne
+if grep -qx "$CLUSTER_NAME" < <(kind get clusters 2>/dev/null); then
   echo "OK   már létezik"
 else
   kind create cluster --name "$CLUSTER_NAME" --image "$KIND_NODE_IMAGE" \
@@ -48,7 +50,13 @@ k -n argocd rollout status deployment/argocd-repo-server --timeout=300s
 k -n argocd rollout status deployment/argocd-server --timeout=300s
 k -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
 
-# 3. A dev környezet Applicationje (a dev namespace-t az Argo CD hozza létre)
+# 3. A dev namespace és az adatbázis-jelszó Secretje, még az Application előtt,
+#    hogy a Postgres és az app első indulásakor már meglegyen (a Secret nincs Gitben)
+echo "== namespace és Secret: dev"
+k create namespace dev --dry-run=client -o yaml | k apply -f -
+"$root/scripts/db-secret.sh" dev
+
+# 4. A dev környezet Applicationje
 echo "== Application: koltes-dev"
 k apply -f "$root/deploy/argocd/app-dev.yaml"
 

@@ -1,0 +1,11 @@
+# Nem titkos kapcsolati adatok (szabványos libpq változók, SPEC 9.6). A jelszó a koltes-db Secretben van,
+# amit a scripts/db-secret.sh hoz létre (nincs Gitben, SPEC 6).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: db-config
+data:
+  PGHOST: db
+  PGPORT: "5432"
+  PGDATABASE: koltes
+  PGUSER: koltes
