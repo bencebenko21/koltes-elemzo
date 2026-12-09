@@ -418,3 +418,48 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M3 terv és M3/a (eszközök, gitleaks, titokkezelés)
+
+**Kérés**
+- Az M2 lezárása (lásd M2/d2), majd az M3 terve szeletekben, rögzített, legalább 7 napos eszközverziókkal.
+- A felhasználó döntései:
+  - wrapper action-ök helyett checksummal ellenőrzött hivatalos binárisok, a checksum forrása a 0009-ben;
+  - a base image-ek digestre rögzítve, a frissítés módjával (M3/b);
+  - minta-SBOM a `docs/evidence/` alá is (M3/b);
+  - GHCR-login és push csak main-en, PR-on csak build és vizsgálat (M3/b);
+  - az M3 külön `m3` ágon, egy PR-ral, a végén fast-forward merge.
+
+**Eredmény**
+- `m3` ág az `origin/main`-ről (`043f15e`, a bot deploy-commitja az M2 lezárása után).
+- Verziók (határ: 2026-12-02): Trivy v0.77.0 (2026-12-01), Syft v1.57.2 (2026-11-16), gitleaks v8.30.1 (2026-03-21), mind a legfrissebb. A checksumok a kiadások hivatalos `*_checksums.txt` fájljából (`scripts/versions.env`).
+- `scripts/install-tools.sh`:
+  - választható eszközlista (alap: mind);
+  - `tar.gz` kezelés: az archívum checksumja után bontja ki a binárist;
+  - ismeretlen eszköznél exit 2;
+  - a bootstrap csak a `kind kubectl`-t kéri.
+- `.github/workflows/secrets.yml`: gitleaks minden pushnál (bármely ág és tag) és PR-nél, teljes történettel, `--redact`, `contents: read`.
+- `check-tools.sh`: a trivy, a syft és a gitleaks M3-tól kötelező.
+- `docs/decisions/0009-titokkezeles-es-biztonsagi-vizsgalat.md` (első rész); README „Biztonság és titkok”; CLAUDE.md titokkeresés-parancs.
+
+**Hibák**
+- A syft verziósora először `… | grep -m1` csővel készült; a shellcheck SC2337-et jelzett (pipefail mellett a `grep` korai kilépése). Javítva `<<<`-ra.
+- A CI-szimuláció első változata egy friss klónban futott, de a klón a commitolt, régi `install-tools.sh`-t tartalmazta, ezért a gitleaks nem települt (exit 127). A munkafa scriptjeit a klónba másolva megismételtem.
+
+**Ellenőrzés**
+- `scripts/install-tools.sh`: első futás 3,1 mp, a három archívum „checksum egyezik”; második futás: mind „már letöltve, checksum egyezik”; `install-tools.sh foo`: exit 2.
+- Negatív checksum-próba (a scripts másolata, nullás `GITLEAKS_SHA256`): „HIBA: a checksum nem egyezik, nem telepítem”, exit 1, a `.tools/bin` és a `.tools/dl` üres maradt.
+- `gitleaks git --redact -v .` a teljes történetre: 18 commit, „no leaks found”, exit 0. A 20 commitból a két merge commit (`def80b3`, `ea09b84`) nincs benne; saját tartalmat nem visznek be (`git show --cc`: 0 sor).
+- Negatív gitleaks-próba egy scratchpad-repóban, véletlenszerűen generált, `ghp_` formájú, nem valódi tokennel: `RuleID: github-pat`, `Secret: REDACTED`, „leaks found: 1”, exit 1.
+- CI-szimuláció friss klónban (a munkafa scriptjeivel): `install-tools.sh gitleaks`, majd `gitleaks git`: „no leaks found”, exit 0.
+- Titokkezelés:
+  - `git check-ignore -v .env` → `.gitignore:11`;
+  - Gitben követett `.env*`: csak a `.env.example`, abban `PGPASSWORD=` üres;
+  - `.env` a teljes történetben soha nem volt;
+  - `kind: Secret` a `deploy/` alatt nincs;
+  - az Argo CD a devben csak ConfigMapet, Service-eket, Deploymenteket és StatefulSetet kezel, Secretet nem.
+- `scripts/check-tools.sh M3`: exit 0; `M2`: exit 0. A workflow YAML beolvasva (`on: push, pull_request`, `permissions: {}`, a jobé `contents: read`), a `uses` 40 jegyű SHA.
+- CI-ban még nem futott: a push után derül ki.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

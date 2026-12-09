@@ -25,4 +25,5 @@ Minden szelet végén egészítsd ki a `docs/ai-log.md`-t: a kérés, az eredmé
 - Teszt: `docker compose up -d db`, majd `uv run --env-file .env pytest`; DB nélkül: `uv run pytest -m "not integration"`
 - E2E: `docker compose build && docker compose up -d --wait`, majd `uv run pytest e2e` (más példány: `E2E_BASE_URL=...`)
 - Lint: `uv run ruff check . && uv run ruff format --check .`
+- Titokkeresés: `.tools/bin/gitleaks git --redact .` (telepítés: `scripts/install-tools.sh gitleaks`)
 - Futtatás: `uv run --env-file .env uvicorn koltes.api:app` (API) és `uv run --env-file .env python -m koltes.worker` (worker)

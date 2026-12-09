@@ -11,7 +11,8 @@ Követelmények: [SPEC.md](SPEC.md). Állapot: **M2 kész**: API, worker, Postgr
 
 ## Telepítés és ellenőrzés
 ```bash
-scripts/check-tools.sh M2      # kötelező eszközök M2-ig
+scripts/install-tools.sh       # rögzített kind, kubectl, trivy, syft, gitleaks a .tools/bin alá (checksummal)
+scripts/check-tools.sh M3      # kötelező eszközök M3-ig
 uv python install 3.12         # ha a Python 3.12 hiányzik
 uv sync                        # virtuális környezet és függőségek (uv.lock szerint)
 
@@ -106,6 +107,14 @@ E2E_BASE_URL=http://localhost:8000 uv run pytest e2e                  # a három
 - **A dev podjai `CreateContainerConfigError` állapotban vannak:** hiányzik a `koltes-db` Secret. Javítás: `scripts/bootstrap.sh` (vagy `scripts/db-secret.sh dev`); a podok utána maguktól elindulnak.
 - **Az `api` pod `Init:CrashLoopBackOff`/`Init:Error` állapotban:** a migráció nem éri el az adatbázist. Induláskor ez rövid ideig normális, amíg a `db-0` elindul; ha tartós: `kubectl -n dev logs deploy/api -c migrate`.
 - **A `docker pull` jogosultsági hibát ad a GHCR-ről:** a csomag privát. GitHub → Packages → koltes-elemzo → Package settings → Change visibility → Public.
+
+## Biztonság és titkok
+- Titkok: Gitben nincs valódi titok. Helyben a `.env` (gitignore-olt), Kubernetesben a `scripts/db-secret.sh` által generált `koltes-db` Secret.
+- Titokkeresés a teljes Git-történetre (a CI `secrets` workflow-ja minden pushnál és PR-nél futtatja):
+  ```bash
+  .tools/bin/gitleaks git --redact --verbose .
+  ```
+- Az eszközök verziója és checksumja: [scripts/versions.env](scripts/versions.env); döntés: [docs/decisions/0009-titokkezeles-es-biztonsagi-vizsgalat.md](docs/decisions/0009-titokkezeles-es-biztonsagi-vizsgalat.md).
 
 ## Dokumentáció
 - Döntések: [docs/decisions/](docs/decisions/)

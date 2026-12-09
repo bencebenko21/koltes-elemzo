@@ -45,11 +45,11 @@ check kind           1 1 'kind version'
 check gh             1 1 'gh --version'
 check gh-auth        1 1 'gh auth status >/dev/null 2>&1 && echo bejelentkezve'
 check docker-compose 2 1 'docker compose version'
-# argocd, trivy, syft, gitleaks: CI-ban futnak, vagy helyben Docker image-ből
+# trivy, syft, gitleaks: M3-tól kötelező; a rögzített verziót a scripts/install-tools.sh telepíti
 check argocd         1 0 'argocd version --client --short'
-check trivy          3 0 'trivy --version'
-check syft           3 0 'syft version'
-check gitleaks       3 0 'gitleaks version'
+check trivy          3 1 'trivy --version'
+check syft           3 1 'syft version'
+check gitleaks       3 1 'gitleaks version'
 check jq             0 0 'jq --version'
 
 if [ "$missing" -ne 0 ]; then

@@ -7,7 +7,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=versions.env
 source "$root/scripts/versions.env"
-"$root/scripts/install-tools.sh"
+"$root/scripts/install-tools.sh" kind kubectl
 export PATH="$root/.tools/bin:$PATH"
 
 k() { kubectl --context "kind-$CLUSTER_NAME" "$@"; }
