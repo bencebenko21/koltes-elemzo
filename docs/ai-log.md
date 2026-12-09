@@ -303,3 +303,42 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M2/c2 (teljes Compose, E2E teszt, CI e2e job)
+
+**Kérés**
+- Az M2/c2 a jóváhagyott terv szerint: teljes Compose, E2E teszt külön mappában (`e2e/`) megadható URL ellen (a d) szeletben a Kubernetes-példány ellen is), CI `e2e` job.
+- A felhasználó kiegészítése: a 0007 rögzítse egy mondatban, hogy az E2E a helyben épített image-et teszteli, az `image` job ugyanabból a Dockerfile-ból és ugyanazon a commiton épít, ezért a kettő egyezik.
+
+**Eredmény**
+- `compose.yaml`: `db`, `migrate` (egyszeri `alembic upgrade head`), `api` (healthcheck a `/health/ready`-re, `127.0.0.1:8000`), `worker`; csak olvasható gyökér, `tmpfs` `/tmp`; `PGHOST: db`.
+- `e2e/`: `conftest.py` (`E2E_BASE_URL`, legfeljebb 60 mp várakozás a ready-re), `helpers.py` (feltöltés, várakozás `done`/`failed`-ig `E2E_TIMEOUT`, alap 30 mp), `test_flows.py` (a SPEC 2. fejezetének három folyamata; futásonként egyedi tartalom a hash-duplikáció miatt). `.dockerignore`: `e2e`.
+- CI: új `e2e` job (push és PR; `docker compose build`, majd `docker compose up -d --wait`, `uv run pytest e2e`, hibánál konténernaplók, végén `down -v`); az `image` job `needs: [test, e2e]`. Új action nincs, a meglévő rögzített SHA-k.
+- 0007 kiegészítve (Compose, E2E, CI-job, a helyben épített és a GHCR-image egyezése); README „Futtatás Compose-zal és E2E teszt”; CLAUDE.md E2E parancs.
+
+**Hibák**
+- Az első `docker compose up --build` ugyanazt a `koltes:dev` image-et háromszor építette párhuzamosan (minden app-szolgáltatásnak volt `build: .`-je). Javítás: csak a `migrate` épít, a többi `pull_policy: never`-rel ugyanazt a taget használja. Törölt image-ből indítva is egyszer épül, és elindul.
+- Az első változatban a tesztek a `conftest`-ből importálták a segédfüggvényeket; ez a `tests/conftest.py`-jal ütközhetett volna, ezért külön `e2e/helpers.py`-ba kerültek.
+- Az első ruff-futás 4 túl hosszú docstring-sort jelzett; rövidítve.
+- A CI-szerű próba első változatát (`.env` áthelyezése, `docker compose down -v` a fő projekten) a gépi jóváhagyás leállította, mert a fejlesztői adatbázis kötetét törölte volna. Helyette külön projektnévvel (`-p koltes-ci --env-file /dev/null`) futott; csak a `koltes-ci_pgdata` törlődött, a `koltes_pgdata` megmaradt.
+
+**Ellenőrzés**
+- `docker compose config -q`; `docker compose up -d --build --wait` (a végleges változatban külön `build`, lásd lent): exit 0, kb. 8 mp; `docker compose ps -a`: `api` healthy, `migrate` Exited (0), `worker` Up. A `--wait` az egyszeri `migrate` mellett helyben (Compose v5.7.1) működik.
+- `uv run pytest e2e -v`: 3 passed (4,15 mp); azonnal újra: 3 passed.
+- Negatív próbák: leállított workerrel (`E2E_TIMEOUT=5`) mindhárom teszt „A job 5 mp alatt nem fejeződött be (utolsó állapot: queued). Fut a worker?” üzenettel bukik; rossz címmel (`:8999`) 60 mp után „A példány nem ready … (ConnectError, 60 mp)”, exit 1.
+- CI-szerű futás `.env` nélkül, csak környezeti változókkal (a CI-jelszóval), külön projektként: `up` exit 0, `uv run pytest e2e`: 3 passed.
+- A workflow YAML beolvasva: jobok `test, e2e, image, deploy-dev`; `image.needs = [test, e2e]`; minden `uses` 40 jegyű SHA.
+- `uv run --env-file .env pytest -q`: 144 passed; `uv run pytest -q -m "not integration"`: 90 passed, 54 deselected; `uv run ruff check .`, `uv run ruff format --check .`: hibátlan.
+- CI-ban még nem futott (a GitHub runner Compose-verziója és a `--wait` viselkedése a push után derül ki).
+
+**Átnézés után**
+- A felhasználó kérése: a CI `e2e` jobban és a README-ben az `up` előtt explicit `docker compose build` lépés legyen, hogy az image létezése ne függjön a Compose-verzió indítási sorrendjétől. Átírva a CI-ban, a README-ben, a CLAUDE.md-ben, a `compose.yaml` fejlécében, az E2E üzeneteiben és a 0007-ben.
+- Közben kiderült: a `migrate` `pull_policy: build` beállítása miatt az `up` a külön build után is újraépített (a kimenetben „Building”). Kivettük; az `up` most csak hiányzó image-nél épít.
+- Hiba: az első ismételt próbánál nem állítottam le a fő `db`-t, ezért a `koltes-ci` adatbázisa nem kapta meg az 5432-es portot (`port is already allocated`). Leállítás után megismételve.
+- Ellenőrzés (`-p koltes-ci --env-file /dev/null`, törölt image-ből):
+  - `docker compose build`: exit 0; utána `docker compose up -d --wait`: exit 0, „Building” nélkül; `uv run pytest e2e -q`: 3 passed;
+  - `build` nélkül, hiányzó image-nél az `up` egyszer épít, exit 0;
+  - `uv run --env-file .env pytest -q`: 144 passed; ruff hibátlan; a `koltes_pgdata` kötet megmaradt.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

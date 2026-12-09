@@ -53,8 +53,23 @@ docker run --rm --network host --env-file .env koltes:dev                       
 docker run --rm --network host --env-file .env koltes:dev python -m koltes.worker  # worker
 ```
 
+## Futtatás Compose-zal és E2E teszt
+A teljes stack (adatbázis, migráció, API, worker) a helyben épített image-ből; a `.env` kell hozzá (lásd fent).
+```bash
+docker compose build                  # az image (koltes:dev) előre, az indítási sorrendtől függetlenül
+docker compose up -d --wait           # akkor tér vissza, amikor az API ready; API: http://localhost:8000/
+uv run pytest e2e                     # a három felhasználói folyamat végponttól végpontig
+docker compose stop api worker        # leállítás (a db marad); adatokkal együtt törölni: docker compose down -v
+```
+- Az E2E egy futó példány ellen megy HTTP-n: más cím `E2E_BASE_URL`-lel (pl. Kubernetesben port-forward után
+  `E2E_BASE_URL=http://localhost:8080 uv run pytest e2e`), a job-várakozás felső korlátja `E2E_TIMEOUT` (alap 30 mp).
+- Minden futás egyedi tartalmat tölt fel, így ismételten is futtatható ugyanazon az adatbázison.
+- Ha a példány 60 mp alatt nem ready, a futás egyértelmű üzenettel leáll; ha a worker nem fut, a tesztek
+  „Fut a worker?” üzenettel buknak.
+- A sima `uv run pytest` az `e2e/` mappát nem futtatja.
+
 ## CI és image
-- Workflow: [.github/workflows/ci.yml](.github/workflows/ci.yml). Minden pushra és PR-re teszt és lint; main-en image build és push.
+- Workflow: [.github/workflows/ci.yml](.github/workflows/ci.yml). Minden pushra és PR-re teszt, lint és E2E (Compose-stack); main-en image build és push, csak ha a teszt és az E2E is zöld.
 - Image: `ghcr.io/bencebenko21/koltes-elemzo:sha-<teljes commit SHA>` (publikus, bejelentkezés nélkül lehúzható).
 
 ## Munkafolyamat (GitOps)

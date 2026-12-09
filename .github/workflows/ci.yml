@@ -54,8 +54,37 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
 
+  # végponttól végpontig teszt (SPEC 6): a teljes Compose-stack a helyben épített image-ből,
+  # a tesztek HTTP-n mennek ellene (e2e/). A jelszó ugyanaz a rögzített, nem titkos
+  # CI-érték, mint a test jobban (docs/decisions/0006); a Compose a job env-jéből olvassa.
+  e2e:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      PGDATABASE: koltes
+      PGUSER: koltes
+      PGPASSWORD: ci-only-not-a-secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (2026-07-20)
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1 (2026-12-01)
+        with:
+          version: "0.13.9"
+      - run: docker compose version
+      # előbb külön build, hogy az image létezése ne függjön az indítási sorrendtől
+      - run: docker compose build
+      - run: docker compose up -d --wait
+      - run: uv sync --frozen
+      - run: uv run pytest e2e -v
+      - name: konténernaplók (hibánál)
+        if: failure()
+        run: docker compose ps -a && docker compose logs --no-color
+      - name: leállítás
+        if: always()
+        run: docker compose down -v
+
   image:
-    needs: test
+    needs: [test, e2e]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
