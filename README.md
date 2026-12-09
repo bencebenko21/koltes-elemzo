@@ -1,7 +1,7 @@
 # CSV költéselemző
 
 Banki kivonatszerű CSV feltöltése, validálása, kategorizálása és havi összesítése.
-Követelmények: [SPEC.md](SPEC.md). Állapot: **M0** (váz, eszközellenőrzés).
+Követelmények: [SPEC.md](SPEC.md). Állapot: **M1 folyamatban** (a: health app és Docker image).
 
 ## Előfeltételek
 - Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/)
@@ -16,6 +16,18 @@ uv run pytest                  # tesztek
 uv run ruff check .            # lint
 uv run ruff format --check .   # formázás ellenőrzése
 ```
+
+## Futtatás helyben
+```bash
+uv run uvicorn koltes.api:app --reload          # http://localhost:8000/health/live
+```
+Docker image-ként:
+```bash
+docker build -t koltes:dev .
+docker run --rm -p 8000:8000 koltes:dev
+curl localhost:8000/health/live                 # {"status":"ok"}
+```
+Az M1-ben csak a `/health/live` és a `/health/ready` létezik. A ready az M2-ig mindig 200-at ad, utána az adatbázist is ellenőrzi.
 
 ## Dokumentáció
 - Döntések: [docs/decisions/](docs/decisions/)

@@ -47,3 +47,36 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M1 terv és M1/a (health app, Docker image)
+
+**Kérés**
+1. Állapot-összefoglaló (SPEC, CLAUDE.md, AI-napló, git), M1 terv a), b), c) szeletekre, ellenőrző parancsokkal és kézi lépésekkel.
+2. Jóváhagyás után M1/a: minimális app health végponttal, Docker image.
+
+**Eredmény**
+- M1 terv: a) app + image helyben; b) GitHub repo, CI, GHCR; c) kind, bootstrap, Argo CD, dev overlay, CI tag-frissítés.
+- A felhasználó kiegészítései: az Argo CD manifest `kubectl apply --server-side`-dal települjön (M1/c); a README-ben legyen megjegyzés a CI visszacommitja utáni `git pull --rebase`-ről (M1/c); a `/health/ready` M1-ben mindig 200, M2-ben pótoljuk.
+- M1/a:
+  - függőségek: `fastapi`, `uvicorn`; dev: `httpx2`;
+  - `src/koltes/api.py`: `GET /health/live`, `GET /health/ready`;
+  - `tests/test_health.py`;
+  - `Dockerfile` (kétlépcsős, uv a `uv.lock` szerint, UID 10001), `.dockerignore`;
+  - `docs/decisions/0002-fastapi-uvicorn-docker.md`, README futtatási rész.
+- Eszközállapot: a Docker-démon már elérhető WSL-ből; az M1-hez csak a `kind` hiányzik (M1/c-ben pótoljuk), GitHub remote még nincs (M1/b).
+
+**Hibák**
+- Az első tesztfutás `StarletteDeprecationWarning`-ot adott: a Starlette `TestClient` a `httpx` helyett `httpx2`-t vár. Javítás: `httpx` → `httpx2` dev függőség, utána figyelmeztetés nélkül zöld.
+- A felhasználó kérésére a `httpx2` hitelességét a commit előtt ellenőriztük:
+  - a pontos figyelmeztetés: ``StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.``;
+  - ugyanez a szöveg és az `import httpx2` szerepel az upstream `encode/starlette` `starlette/testclient.py` fájljában; a `docs/testclient.md` szerint a `TestClient` a `httpx2`-re épül, a sima `httpx` elavult;
+  - a Starlette 1.10.0 PyPI-metaadataiban a `full` extra a `httpx2>=2.0.0`-t tartalmazza;
+  - PyPI: szerző Tom Christie, karbantartó Pydantic Services Inc., projektlink `github.com/pydantic/httpx2` (a repó létezik, 2026-05-11 óta, nem archivált); első kiadás 2026-05-11, a 2.18.1 feltöltve 2026-12-07; az elmúlt hónapban kb. 512 millió letöltés (pypistats).
+  - Ezért a `httpx2` maradt.
+
+**Ellenőrzés**
+- `uv run pytest` (3 passed), `uv run ruff check .`, `uv run ruff format --check .`
+- `docker build -t koltes:dev .`, `docker run`, majd `curl` a `/health/live` és `/health/ready` végpontra (`{"status":"ok"}`), `docker exec ... id` (uid=10001), image mérete 136 MB.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
