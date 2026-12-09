@@ -6,33 +6,70 @@ Banki kivonatszerű CSV feltöltése, validálása, kategorizálása és havi ö
 Követelmények: [SPEC.md](SPEC.md). Állapot: **M1 kész**: health app, CI, GHCR, kind, Argo CD; a main-re került változás magától megjelenik a dev környezetben ([bizonyíték](docs/evidence/m1-gitops.md)).
 
 ## Előfeltételek
-- Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/)
+- Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/), Docker Compose (a teszt-adatbázishoz), `openssl`
 - A további mérföldkövekhez szükséges eszközök: `scripts/check-tools.sh M7`
 
 ## Telepítés és ellenőrzés
 ```bash
-scripts/check-tools.sh M0      # kötelező eszközök M0-ig
+scripts/check-tools.sh M2      # kötelező eszközök M2-ig
 uv python install 3.12         # ha a Python 3.12 hiányzik
 uv sync                        # virtuális környezet és függőségek (uv.lock szerint)
-uv run pytest                  # tesztek
+
+# helyi .env véletlen jelszóval (egyszer; a jelszó nem íródik ki, a .env nincs a Gitben)
+cp .env.example .env
+sed -i "s/^PGPASSWORD=.*/PGPASSWORD=$(openssl rand -hex 16)/" .env
+
+docker compose up -d db        # PostgreSQL 18 (127.0.0.1:5432), adat a koltes_pgdata volume-ban
+uv run --env-file .env pytest  # minden teszt, az integrációsak valódi PostgreSQL-lel
 uv run ruff check .            # lint
 uv run ruff format --check .   # formázás ellenőrzése
 ```
+- Gyors futás adatbázis nélkül: `uv run pytest -m "not integration"`. Adatbázis nélkül a sima `uv run pytest` egyértelmű üzenettel leáll.
+- A tesztek a külön `koltes_test` adatbázist használják (minden futáskor üres sémára migrálva), a fejlesztői `koltes` adatai megmaradnak.
+- Migráció kézzel: `uv run --env-file .env alembic upgrade head`.
+- Az adatbázis leállítása: `docker compose stop db`; törlése az adatokkal együtt: `docker compose down -v`.
 
 ## Futtatás helyben
+Az API és a worker külön folyamat; mindkettő a `.env` szerinti adatbázist használja (előtte: `docker compose up -d db`).
 ```bash
-uv run uvicorn koltes.api:app --reload          # http://localhost:8000/health/live
+uv run --env-file .env alembic upgrade head                 # séma
+uv run --env-file .env uvicorn koltes.api:app --reload      # API: http://localhost:8000/
+uv run --env-file .env python -m koltes.worker              # worker (másik terminálban; Ctrl+C: leáll)
 ```
-Docker image-ként:
+Kipróbálás (az oldal a `/` címen egy feltöltő űrlap is):
+```bash
+curl -F file=@adat.csv localhost:8000/api/uploads           # 202 {"id": "...", "status": "queued"}
+curl localhost:8000/api/uploads/<id>                        # állapot és soronkénti hibák
+curl localhost:8000/api/uploads/<id>/report                 # havi összesítő (csak done állapotban)
+curl localhost:8000/health/ready                            # 200, ha az adatbázis elérhető, különben 503
+```
+- Azonos tartalmú fájl újrafeltöltése: `200` a meglévő azonosítóval (technikai hiba után `202`, újra a sorban).
+- 1 MiB feletti fájl: `413`; hiányzó fájl: `400`.
+
+Docker image-ként (ugyanaz az image az API-hoz és a workerhez):
 ```bash
 docker build -t koltes:dev .
-docker run --rm -p 8000:8000 koltes:dev
-curl localhost:8000/health/live                 # {"status":"ok"}
+docker run --rm --network host --env-file .env koltes:dev                          # API
+docker run --rm --network host --env-file .env koltes:dev python -m koltes.worker  # worker
 ```
-Az M1-ben csak a `/health/live` és a `/health/ready` létezik. A ready az M2-ig mindig 200-at ad, utána az adatbázist is ellenőrzi.
+
+## Futtatás Compose-zal és E2E teszt
+A teljes stack (adatbázis, migráció, API, worker) a helyben épített image-ből; a `.env` kell hozzá (lásd fent).
+```bash
+docker compose build                  # az image (koltes:dev) előre, az indítási sorrendtől függetlenül
+docker compose up -d --wait           # akkor tér vissza, amikor az API ready; API: http://localhost:8000/
+uv run pytest e2e                     # a három felhasználói folyamat végponttól végpontig
+docker compose stop api worker        # leállítás (a db marad); adatokkal együtt törölni: docker compose down -v
+```
+- Az E2E egy futó példány ellen megy HTTP-n: más cím `E2E_BASE_URL`-lel (pl. Kubernetesben port-forward után
+  `E2E_BASE_URL=http://localhost:8080 uv run pytest e2e`), a job-várakozás felső korlátja `E2E_TIMEOUT` (alap 30 mp).
+- Minden futás egyedi tartalmat tölt fel, így ismételten is futtatható ugyanazon az adatbázison.
+- Ha a példány 60 mp alatt nem ready, a futás egyértelmű üzenettel leáll; ha a worker nem fut, a tesztek
+  „Fut a worker?” üzenettel buknak.
+- A sima `uv run pytest` az `e2e/` mappát nem futtatja.
 
 ## CI és image
-- Workflow: [.github/workflows/ci.yml](.github/workflows/ci.yml). Minden pushra és PR-re teszt és lint; main-en image build és push.
+- Workflow: [.github/workflows/ci.yml](.github/workflows/ci.yml). Minden pushra és PR-re teszt, lint és E2E (Compose-stack); main-en image build és push, csak ha a teszt és az E2E is zöld.
 - Image: `ghcr.io/bencebenko21/koltes-elemzo:sha-<teljes commit SHA>` (publikus, bejelentkezés nélkül lehúzható).
 
 ## Munkafolyamat (GitOps)

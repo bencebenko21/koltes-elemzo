@@ -4,7 +4,11 @@ version = "0.1.0"
 description = "CSV költéselemző: feltöltés, validálás, kategorizálás, havi összesítő"
 requires-python = "==3.12.*"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.166.0",
+    "psycopg[binary]>=3.3.9",
+    "python-multipart>=0.0.34",
+    "sqlalchemy>=2.1.9",
     "uvicorn>=0.56.0",
 ]
 
@@ -15,6 +19,13 @@ dev = [
     "ruff>=0.17.6",
 ]
 
+# Ellátási lánc: csak legalább 7 napos kiadás. A dátumkorlát csomagonként, mert a már lockolt
+# httpx2 frissebb a határnál. Frissítés módja: docs/decisions/0006.
+[tool.uv.exclude-newer-package]
+sqlalchemy = "2026-12-02T00:00:00Z"
+psycopg = "2026-12-02T00:00:00Z"
+psycopg-binary = "2026-12-02T00:00:00Z"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -24,6 +35,7 @@ packages = ["src/koltes"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integration: valódi PostgreSQL kell (helyben: docker compose up -d db)"]
 
 [tool.ruff]
 line-length = 100

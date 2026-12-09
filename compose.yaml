@@ -1,0 +1,78 @@
+# Helyi futtatás és E2E (SPEC 5, 6): adatbázis, migráció, API és worker.
+# A változók a .env-ből (lásd .env.example és README); CI-ban a job env-jéből.
+# Csak az adatbázis:  docker compose up -d db
+# Teljes stack:       docker compose build && docker compose up -d --wait   (API: http://localhost:8000/)
+name: koltes
+
+# az app-konténerek közös beállítása; a Kubernetes-Deploymenthez hasonlóan
+# csak olvasható gyökér, írható /tmp, nem-root felhasználó (a Dockerfile-ból)
+# Az image-et csak a migrate építi (build: .); a többi ugyanezt a taget használja, és nem húzza le.
+x-app: &app
+  image: koltes:dev
+  pull_policy: never
+  environment:
+    PGHOST: db
+    PGPORT: "5432"
+    PGDATABASE: ${PGDATABASE:?hiányzik a .env-ből}
+    PGUSER: ${PGUSER:?hiányzik a .env-ből}
+    PGPASSWORD: ${PGPASSWORD:?hiányzik a .env-ből (lásd README)}
+  read_only: true
+  tmpfs:
+    - /tmp
+
+services:
+  db:
+    # PostgreSQL 18.7 (trixie), digestre rögzítve; döntés: docs/decisions/0006
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_USER: ${PGUSER:?hiányzik a .env-ből}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?hiányzik a .env-ből (lásd README)}
+      POSTGRES_DB: ${PGDATABASE:?hiányzik a .env-ből}
+    ports:
+      - "127.0.0.1:${PGPORT:-5432}:5432"
+    volumes:
+      # a 18-as image a /var/lib/postgresql/18/docker alá ír
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  # egyszer lefutó séma-migráció (a Kubernetesben az init container megfelelője, SPEC 9.6)
+  migrate:
+    <<: *app
+    # az image-et a docker compose build készíti; az up csak akkor épít, ha hiányzik
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # az image-ben nincs curl; a ready akkor 200, ha az adatbázis elérhető
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "koltes.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

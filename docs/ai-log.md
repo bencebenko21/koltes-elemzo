@@ -168,3 +168,177 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M2 terv és M2/a (CSV-ellenőrzés, kategorizálás, összesítés)
+
+**Kérés**
+1. M2 terv legfeljebb 4 szeletben, ellenőrző paranccsal és kézi teendőkkel; különös figyelemmel a SPEC 9. fejezetére és a `/health/ready` DB-ellenőrzésére.
+2. Jóváhagyás után M2/a az `m2` ágon.
+
+**Eredmény**
+- M2 terv: a) tiszta logika; b) adatbázis, migráció, job-sor, DB a Compose-ban; c) API, worker, teljes Compose, E2E; d) Kubernetes (Postgres, Secret, init container, worker).
+- A felhasználó döntései:
+  - `m2` ág, szeletenként PR-ellenőrzés, merge csak a d) után (a DB-t ellenőrző `/health/ready` Postgres nélkül elrontaná a devet);
+  - DB nélkül a `uv run pytest` egyértelmű üzenettel bukjon; gyors futás: `-m "not integration"` (README-be);
+  - d) ellenőrzése a merge előtt: `kind load docker-image`, ideiglenes `m2-test` namespace, E2E ellene, majd a namespace törlése;
+  - a `bootstrap.sh` előbb a `dev` namespace-t, utána a `koltes-db` Secretet hozza létre;
+  - a CI Postgres jelszava kivételként a döntési dokumentumba.
+- Az `m2` ág az `origin/main`-ről indult (`fd4bcf5`, a bot deploy-commitja), hogy a dev overlayben ne legyen ütközés.
+- M2/a:
+  - `src/koltes/csv_check.py`: a 9.1 szabályai, `{line, message}` hibák fizikai sorszámmal, legfeljebb 100; egy sor több hibája `; `-vel összefűzve;
+  - plusz szabály: az összeg legfeljebb 10 egész jegy, mert a `NUMERIC(12,2)` többet nem tárol (a SPEC ezt nem mondja ki, a tárolásból következik);
+  - `src/koltes/rules.py` és `rules/categories.toml` (`version = 1`, 13 szabály); `RULES_FILE` környezeti változóval felülírható;
+  - `src/koltes/report.py`: havi `income`, `expense`, `net`, `by_category`, 2 tizedesjegyű szövegek;
+  - Dockerfile: `WORKDIR /app`, `COPY rules`.
+
+**Hibák**
+- Az első tesztfutásban egy teszt elbukott: a feltevés az volt, hogy a `Bo"lt` (idézőjel egy idézetlen mezőben) hibás CSV. A Python `csv` modul `strict` módban is elfogadja. A tesztet két valóban hibás esetre cseréltük (szöveg a záró idézőjel után; le nem zárt idézőjel), és egy külön teszt rögzíti, hogy a `Bo"lt` elfogadott.
+
+**Ellenőrzés**
+- `uv run pytest -q`: 73 passed; `uv run ruff check .`, `uv run ruff format --check .`: hibátlan.
+- `docker build`, majd `docker run --read-only ... load_rules()`: `version 1 szabály 13`.
+
+**Átnézés után**
+- A felhasználó döntése: a 10 egész jegyes korlát marad, és bekerült a SPEC 9.1-be a hibaüzenettel együtt; a teszt most a pontos üzenetet ellenőrzi.
+- A `Bo"lt` elfogadása marad (a Python `csv` modul dokumentált viselkedése); egy mondatban a SPEC 9.1-be került.
+- A SPEC 9.1 összeg-mintája `\d` helyett `[0-9]` (csak ASCII számjegy), a kóddal egyezően (a Python `\d` más írásrendszerek számjegyeit is elfogadná).
+- `uv run pytest -q`: 73 passed; ruff hibátlan.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M2/b (adatbázis, migráció, job-sor, DB a Compose-ban)
+
+**Kérés**
+- Az M2/b a jóváhagyott terv szerint, a függőségek és a postgres image kiadási dátumainak bemutatásával kezdve. A felhasználó pontosításai a terv jóváhagyásakor:
+  - a „DB nélkül is zöld” próba valóban leállított adatbázissal fusson;
+  - a CI Postgres service kapjon `health-cmd`/`interval`/`retries` beállítást;
+  - a `uv add` után listázzuk az újonnan lockolt csomagokat, és jelezzük, ha a várt hatnál több van.
+
+**Eredmény**
+- Függőségek (legalább 7 napos kiadás, határ 2026-12-02): SQLAlchemy 2.1.9, Alembic 1.20.1, psycopg[binary] 3.3.9; a SQLAlchemy 2.1.10 és a psycopg 3.3.10 túl friss volt. Image: `postgres:18.7-trixie`, digestre rögzítve (a 19.0 és a friss alpine digest kimaradt).
+- A `uv add` után 7 új csomag került a lockba, a várt 6 helyett: a `tzdata` a psycopg Windows-only függősége, Linuxon nem települ. A felhasználó jóváhagyta.
+- `src/koltes/db.py`: kapcsolat a szabványos libpq változókból (`PGHOST` … `PGPASSWORD`).
+- `src/koltes/models.py`: `uploads` (a job is ez), `transactions`; egységes constraint-nevek.
+- `src/koltes/jobs.py`:
+  - `submit` (duplikáció, 9.3), `claim_next` (`FOR UPDATE SKIP LOCKED`), `requeue_stale` (60 mp, 3 próbálkozás);
+  - `complete`, `fail_validation`, `retry_or_fail`: feltételes írással, hogy egy lassú worker ne írja felül az újra felvett jobot.
+- Alembic: `alembic.ini`, `migrations/env.py`, `migrations/versions/0001_initial.py` (csak új táblák és indexek); a Dockerfile bemásolja őket (az M2/d init containeréhez).
+- `compose.yaml` (csak `db`, `127.0.0.1:5432`, healthcheck), `.env.example` (jelszó nélkül); a helyi `.env` jelszava kiírás nélkül generálva.
+- CI: a `test` job Postgres service-t kap healthcheckkel és `PG*` env-vel; rögzített, nem titkos jelszó (kivétel a 0006-ban).
+- `tests/conftest.py`: külön `koltes_test` adatbázis, minden futáskor üres sémára migrálva; DB nélkül egyértelmű leállás.
+- `docs/decisions/0006-postgres-sqlalchemy-alembic.md`: a választások, a `tzdata`, a dátumkorlát és frissítése, a `--frozen` mód, a CI-jelszó kivétel. README, CLAUDE.md tesztparancs.
+
+**Hibák**
+- A `uv add --exclude-newer-package` csak a `uv.lock`-ba írta a dátumkorlátot. Az első `uv run --env-file .env pytest` kiírta: „Resolving despite existing lockfile due to removal of exclude newer for package `psycopg`”, és kivette a korlátot a lockból (a verziók nem változtak). Javítás: a korlát a `pyproject.toml` `[tool.uv.exclude-newer-package]` részébe került, onnan a lockba is; utána a `uv run` már nem oldott újra.
+- A 0006 első változata tévesen azt állította, hogy a `--frozen` elbuktatja a buildet, ha a lock nem egyezik a `pyproject.toml`-lal; ezt a `--locked` tenné. Javítva a commit előtt.
+
+**Ellenőrzés**
+- `uv run --env-file .env pytest -q`: 93 passed (73 korábbi + 20 integrációs).
+- Leállított DB-vel (`docker compose stop db`): `uv run pytest -q -m "not integration"`: 73 passed, 20 deselected, exit 0; `uv run pytest -q`: „Nincs elérhető PostgreSQL az integrációs tesztekhez (… Connection refused / … No such file or directory)” útmutatással, exit 1.
+- `uv run ruff check .`, `uv run ruff format --check .`: hibátlan; `uv sync --frozen`: rendben.
+- `docker compose config -q`; a `db` konténer `healthy`.
+- `docker build`, majd `docker run --read-only --network host --env-file .env koltes:dev`: `alembic heads` → `0001 (head)`, `alembic upgrade head` lefut, `alembic current` → `0001 (head)`.
+- `scripts/check-tools.sh M2`: exit 0.
+- CI (a felhasználó pusholta a `6492bd8`-at; PR-futás `48380081504`): `test` 26 mp, zöld; a log szerint „postgres service is healthy.”, `93 passed`, ruff hibátlan; az `image` és a `deploy-dev` kimaradt (PR).
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M2/c terv és M2/c1 (API, worker)
+
+**Kérés**
+- Az M2/c terve a korábban jóváhagyott irány szerint, a python-multipart kiadási dátumával; szeletenként jóváhagyás.
+- A felhasználó döntései: a c) két commitban (c1: API + worker + tesztek; c2: teljes Compose, E2E, CI); kiegészítés a c1-be: a `POST /api/uploads` előtt `Content-Length`-ellenőrzés (1 MiB + kis tűrés felett azonnal 413, a törzs feldolgozása nélkül), teszttel; fejléc nélkül maradjon a `read(1 048 577)` ellenőrzés.
+
+**Eredmény**
+- Függőség: `python-multipart` 0.0.34 (2026-11-16, a legfrissebb, 23 napos). A lockba pontosan 1 új csomag került (régi és új névlista `comm`-különbsége).
+- `src/koltes/api.py`:
+  - `GET /` feltöltő űrlap;
+  - `POST /api/uploads`: 202 / 200 (9.3), 400, 413; a `Content-Length` előszűrés tűrése 16 KiB;
+  - `GET /api/uploads/{id}`, `/report` (404, 409);
+  - `/health/ready`: `SELECT 1`, hibánál 503.
+- A nem UUID formájú azonosító is 404 (nem 422).
+- `src/koltes/worker.py`: `process_one` (felvétel és eredmény külön tranzakcióban, váratlan hibánál `retry_or_fail`), `run()` 1 mp-es lekérdezéssel, SIGTERM/SIGINT-re a folyamatban lévő job után leáll.
+- Tesztek: `tests/test_api.py` (16), `tests/test_worker.py` (6); a `tests/test_health.py` mindig-200-as `ready` tesztje helyett egy 503-as (DB nélkül) és egy 200-as (DB-vel, a `test_api.py`-ban). Ez az M1-ben jelzett ideiglenes állapot pótlása, nem lazítás.
+- `docs/decisions/0007-api-worker-compose.md`, README „Futtatás helyben”, CLAUDE.md „Futtatás”.
+- A munkafában maradt M2/b-naplósor (a zöld CI-futás) is ebbe a commitba kerül.
+
+**Hibák**
+- Az első ruff-futás 4 hibát adott (3 túl hosszú sor; B008: `File(None)` alapértékként). Javítás: sortörések, `Annotated[UploadFile | None, File()] = None`.
+- A kézi próbánál a `pkill -f` a saját shellt is leállította (a minta a parancssorban is szerepelt), ezért a kimenet megszakadt. Az API-t utána PID alapján állítottuk le; a worker naplója szerint a SIGTERM rendben lefutott.
+
+**Ellenőrzés**
+- `uv run --env-file .env pytest -q`: 115 passed.
+- A `Content-Length` teszt valóban a middleware-t méri: a feltételt ideiglenesen `False`-ra cserélve a teszt elbukott (`assert [True] == []`, a törzs beolvasódott), visszaállítva zöld.
+- Leállított DB-vel: `uv run pytest -q -m "not integration"`: 73 passed, 42 deselected, exit 0 (benne az 503-as teszt); a sima `uv run pytest` egyértelmű üzenettel leáll.
+- `uv run ruff check .`, `uv run ruff format --check .`: hibátlan.
+- Kézi próba (uvicorn és worker helyben, curl):
+  - ready 200;
+  - helyes CSV: 202, majd `done`, a riport helyes;
+  - hibás CSV: `failed`, `[{"line":2,"message":"érvénytelen összeg: 'abc' (pl. -1234.50)"}]`, a riport 409;
+  - fájl nélkül 400; 1,1 MB: 413;
+  - a worker SIGTERM után: „leállás a folyamatban lévő job után”, „worker leállt”.
+- `docker build`, majd `docker run --read-only --tmpfs /tmp --network host --env-file .env koltes:dev python -m koltes.worker`: elindul (szabályverzió 1), SIGTERM-re leáll; az image-ben `python_multipart 0.0.34`.
+- CI-ban még nem futott: a push után derül ki.
+
+**Átnézés után** (a felhasználó három pontja)
+1. *A Content-Length szűrés csak a `POST /api/uploads`-ra vonatkozzon, érvénytelen fejlécre ne legyen 500.*
+   - A middleware minden kérésen lefutott (belül szűrt az útvonalra), és két esetben 500-at adott volna:
+     - a `²` latin-1 fejlécnél, mert az `isdigit()` igaz, az `int()` hibát dob;
+     - 4300 jegynél hosszabb számnál.
+   - Javítás: a middleware helyett a feltöltési útvonal saját route-osztálya (`UploadLimitRoute`). A `check_content_length` csak ASCII számjegyet fogad el; érvénytelen fejlécre `400` („érvénytelen Content-Length fejléc”), 18 jegy felett `413`.
+2. *A hibaválaszban ne legyen belső részlet.* A saját hibák rögzített szövegűek. Új teszt: egy SQL-szöveget és paramétert hordozó kivételnél a válasz csak `Internal Server Error`.
+3. *A worker naplója ne írja ki a CSV tartalmát.*
+   - A normál naplósorok eddig is csak azonosítót és darabszámot írtak. A `log.exception` viszont a teljes tracebacket kiírta a kivétel szövegével, és a SQLAlchemy hibaszövege alapból tartalmazza az SQL-paramétereket, vagyis mentéskor a leírásokat is.
+   - Javítás: a worker kivételnél csak a típust naplózza; az engine `hide_parameters=True`.
+- Hibák:
+  - A hibás `Content-Length` első tesztjei rossz okból voltak zöldek: a httpx a `\xb2` bájtot `Â²`-ként adta tovább, a régi middleware ezt figyelmen kívül hagyta, és a végpont „hiányzik a fájl” 400-zal válaszolt.
+  - Javítás: a teszt a pontos hibaüzenetet is ellenőrzi; a `²` és a `١` esetet a `check_content_length` egységtesztje (`tests/test_upload_limit.py`) fedi.
+- Ellenőrzés:
+  - Az új tesztek a javítás előtt elbuktak: a 5000 jegyű fejléc 500-at adott; a naplóban szerepelt a CSV leírása; a `hide_parameters` hamis volt.
+  - Javítás után `uv run --env-file .env pytest -q`: 144 passed; ruff hibátlan.
+  - Valódi uvicorn ellen, nyers sockettel: `abc`, `²` és 5000 jegy → a uvicorn maga ad 400-at („Invalid HTTP request received.”), az app kódja el sem indul; `2000000` → 413 a mi üzenetünkkel; `GET /health/live` `2000000`-es fejléccel → 200. A szerver naplójában nincs traceback.
+  - Az útvonal-hatókör tesztje a régi middleware-rel is zöld lett volna (az is csak erre az útvonalra szűrt); a jövőbeli regressziót védi.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M2/c2 (teljes Compose, E2E teszt, CI e2e job)
+
+**Kérés**
+- Az M2/c2 a jóváhagyott terv szerint: teljes Compose, E2E teszt külön mappában (`e2e/`) megadható URL ellen (a d) szeletben a Kubernetes-példány ellen is), CI `e2e` job.
+- A felhasználó kiegészítése: a 0007 rögzítse egy mondatban, hogy az E2E a helyben épített image-et teszteli, az `image` job ugyanabból a Dockerfile-ból és ugyanazon a commiton épít, ezért a kettő egyezik.
+
+**Eredmény**
+- `compose.yaml`: `db`, `migrate` (egyszeri `alembic upgrade head`), `api` (healthcheck a `/health/ready`-re, `127.0.0.1:8000`), `worker`; csak olvasható gyökér, `tmpfs` `/tmp`; `PGHOST: db`.
+- `e2e/`: `conftest.py` (`E2E_BASE_URL`, legfeljebb 60 mp várakozás a ready-re), `helpers.py` (feltöltés, várakozás `done`/`failed`-ig `E2E_TIMEOUT`, alap 30 mp), `test_flows.py` (a SPEC 2. fejezetének három folyamata; futásonként egyedi tartalom a hash-duplikáció miatt). `.dockerignore`: `e2e`.
+- CI: új `e2e` job (push és PR; `docker compose build`, majd `docker compose up -d --wait`, `uv run pytest e2e`, hibánál konténernaplók, végén `down -v`); az `image` job `needs: [test, e2e]`. Új action nincs, a meglévő rögzített SHA-k.
+- 0007 kiegészítve (Compose, E2E, CI-job, a helyben épített és a GHCR-image egyezése); README „Futtatás Compose-zal és E2E teszt”; CLAUDE.md E2E parancs.
+
+**Hibák**
+- Az első `docker compose up --build` ugyanazt a `koltes:dev` image-et háromszor építette párhuzamosan (minden app-szolgáltatásnak volt `build: .`-je). Javítás: csak a `migrate` épít, a többi `pull_policy: never`-rel ugyanazt a taget használja. Törölt image-ből indítva is egyszer épül, és elindul.
+- Az első változatban a tesztek a `conftest`-ből importálták a segédfüggvényeket; ez a `tests/conftest.py`-jal ütközhetett volna, ezért külön `e2e/helpers.py`-ba kerültek.
+- Az első ruff-futás 4 túl hosszú docstring-sort jelzett; rövidítve.
+- A CI-szerű próba első változatát (`.env` áthelyezése, `docker compose down -v` a fő projekten) a gépi jóváhagyás leállította, mert a fejlesztői adatbázis kötetét törölte volna. Helyette külön projektnévvel (`-p koltes-ci --env-file /dev/null`) futott; csak a `koltes-ci_pgdata` törlődött, a `koltes_pgdata` megmaradt.
+
+**Ellenőrzés**
+- `docker compose config -q`; `docker compose up -d --build --wait` (a végleges változatban külön `build`, lásd lent): exit 0, kb. 8 mp; `docker compose ps -a`: `api` healthy, `migrate` Exited (0), `worker` Up. A `--wait` az egyszeri `migrate` mellett helyben (Compose v5.7.1) működik.
+- `uv run pytest e2e -v`: 3 passed (4,15 mp); azonnal újra: 3 passed.
+- Negatív próbák: leállított workerrel (`E2E_TIMEOUT=5`) mindhárom teszt „A job 5 mp alatt nem fejeződött be (utolsó állapot: queued). Fut a worker?” üzenettel bukik; rossz címmel (`:8999`) 60 mp után „A példány nem ready … (ConnectError, 60 mp)”, exit 1.
+- CI-szerű futás `.env` nélkül, csak környezeti változókkal (a CI-jelszóval), külön projektként: `up` exit 0, `uv run pytest e2e`: 3 passed.
+- A workflow YAML beolvasva: jobok `test, e2e, image, deploy-dev`; `image.needs = [test, e2e]`; minden `uses` 40 jegyű SHA.
+- `uv run --env-file .env pytest -q`: 144 passed; `uv run pytest -q -m "not integration"`: 90 passed, 54 deselected; `uv run ruff check .`, `uv run ruff format --check .`: hibátlan.
+- CI-ban még nem futott (a GitHub runner Compose-verziója és a `--wait` viselkedése a push után derül ki).
+
+**Átnézés után**
+- A felhasználó kérése: a CI `e2e` jobban és a README-ben az `up` előtt explicit `docker compose build` lépés legyen, hogy az image létezése ne függjön a Compose-verzió indítási sorrendjétől. Átírva a CI-ban, a README-ben, a CLAUDE.md-ben, a `compose.yaml` fejlécében, az E2E üzeneteiben és a 0007-ben.
+- Közben kiderült: a `migrate` `pull_policy: build` beállítása miatt az `up` a külön build után is újraépített (a kimenetben „Building”). Kivettük; az `up` most csak hiányzó image-nél épít.
+- Hiba: az első ismételt próbánál nem állítottam le a fő `db`-t, ezért a `koltes-ci` adatbázisa nem kapta meg az 5432-es portot (`port is already allocated`). Leállítás után megismételve.
+- Ellenőrzés (`-p koltes-ci --env-file /dev/null`, törölt image-ből):
+  - `docker compose build`: exit 0; utána `docker compose up -d --wait`: exit 0, „Building” nélkül; `uv run pytest e2e -q`: 3 passed;
+  - `build` nélkül, hiányzó image-nél az `up` egyszer épít, exit 0;
+  - `uv run --env-file .env pytest -q`: 144 passed; ruff hibátlan; a `koltes_pgdata` kötet megmaradt.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

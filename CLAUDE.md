@@ -22,6 +22,7 @@ Minden szelet végén egészítsd ki a `docs/ai-log.md`-t: a kérés, az eredmé
 ## Parancsok
 - Eszközök: `scripts/check-tools.sh M<n>` (hibával lép ki, ha M<n>-ig kötelező eszköz hiányzik)
 - Telepítés: `uv python install 3.12 && uv sync`
-- Teszt: `uv run pytest`
+- Teszt: `docker compose up -d db`, majd `uv run --env-file .env pytest`; DB nélkül: `uv run pytest -m "not integration"`
+- E2E: `docker compose build && docker compose up -d --wait`, majd `uv run pytest e2e` (más példány: `E2E_BASE_URL=...`)
 - Lint: `uv run ruff check . && uv run ruff format --check .`
-- Futtatás: M1-től (még nincs alkalmazás)
+- Futtatás: `uv run --env-file .env uvicorn koltes.api:app` (API) és `uv run --env-file .env python -m koltes.worker` (worker)
