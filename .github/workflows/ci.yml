@@ -21,6 +21,29 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    # integrációs tesztekhez valódi PostgreSQL (SPEC 6); ugyanaz az image, mint a compose.yaml-ben.
+    # A jelszó szándékosan rögzített és nem titok: csak ennek az eldobható CI-konténernek
+    # a jelszava, kívülről nem érhető el (docs/decisions/0006).
+    services:
+      postgres:
+        image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: koltes
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+          POSTGRES_DB: koltes
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U koltes -d koltes"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGDATABASE: koltes
+      PGUSER: koltes
+      PGPASSWORD: ci-only-not-a-secret
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (2026-07-20)
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1 (2026-12-01)

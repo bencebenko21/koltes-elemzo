@@ -206,3 +206,41 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M2/b (adatbázis, migráció, job-sor, DB a Compose-ban)
+
+**Kérés**
+- Az M2/b a jóváhagyott terv szerint, a függőségek és a postgres image kiadási dátumainak bemutatásával kezdve. A felhasználó pontosításai a terv jóváhagyásakor:
+  - a „DB nélkül is zöld” próba valóban leállított adatbázissal fusson;
+  - a CI Postgres service kapjon `health-cmd`/`interval`/`retries` beállítást;
+  - a `uv add` után listázzuk az újonnan lockolt csomagokat, és jelezzük, ha a várt hatnál több van.
+
+**Eredmény**
+- Függőségek (legalább 7 napos kiadás, határ 2026-12-02): SQLAlchemy 2.1.9, Alembic 1.20.1, psycopg[binary] 3.3.9; a SQLAlchemy 2.1.10 és a psycopg 3.3.10 túl friss volt. Image: `postgres:18.7-trixie`, digestre rögzítve (a 19.0 és a friss alpine digest kimaradt).
+- A `uv add` után 7 új csomag került a lockba, a várt 6 helyett: a `tzdata` a psycopg Windows-only függősége, Linuxon nem települ. A felhasználó jóváhagyta.
+- `src/koltes/db.py`: kapcsolat a szabványos libpq változókból (`PGHOST` … `PGPASSWORD`).
+- `src/koltes/models.py`: `uploads` (a job is ez), `transactions`; egységes constraint-nevek.
+- `src/koltes/jobs.py`:
+  - `submit` (duplikáció, 9.3), `claim_next` (`FOR UPDATE SKIP LOCKED`), `requeue_stale` (60 mp, 3 próbálkozás);
+  - `complete`, `fail_validation`, `retry_or_fail`: feltételes írással, hogy egy lassú worker ne írja felül az újra felvett jobot.
+- Alembic: `alembic.ini`, `migrations/env.py`, `migrations/versions/0001_initial.py` (csak új táblák és indexek); a Dockerfile bemásolja őket (az M2/d init containeréhez).
+- `compose.yaml` (csak `db`, `127.0.0.1:5432`, healthcheck), `.env.example` (jelszó nélkül); a helyi `.env` jelszava kiírás nélkül generálva.
+- CI: a `test` job Postgres service-t kap healthcheckkel és `PG*` env-vel; rögzített, nem titkos jelszó (kivétel a 0006-ban).
+- `tests/conftest.py`: külön `koltes_test` adatbázis, minden futáskor üres sémára migrálva; DB nélkül egyértelmű leállás.
+- `docs/decisions/0006-postgres-sqlalchemy-alembic.md`: a választások, a `tzdata`, a dátumkorlát és frissítése, a `--frozen` mód, a CI-jelszó kivétel. README, CLAUDE.md tesztparancs.
+
+**Hibák**
+- A `uv add --exclude-newer-package` csak a `uv.lock`-ba írta a dátumkorlátot. Az első `uv run --env-file .env pytest` kiírta: „Resolving despite existing lockfile due to removal of exclude newer for package `psycopg`”, és kivette a korlátot a lockból (a verziók nem változtak). Javítás: a korlát a `pyproject.toml` `[tool.uv.exclude-newer-package]` részébe került, onnan a lockba is; utána a `uv run` már nem oldott újra.
+- A 0006 első változata tévesen azt állította, hogy a `--frozen` elbuktatja a buildet, ha a lock nem egyezik a `pyproject.toml`-lal; ezt a `--locked` tenné. Javítva a commit előtt.
+
+**Ellenőrzés**
+- `uv run --env-file .env pytest -q`: 93 passed (73 korábbi + 20 integrációs).
+- Leállított DB-vel (`docker compose stop db`): `uv run pytest -q -m "not integration"`: 73 passed, 20 deselected, exit 0; `uv run pytest -q`: „Nincs elérhető PostgreSQL az integrációs tesztekhez (… Connection refused / … No such file or directory)” útmutatással, exit 1.
+- `uv run ruff check .`, `uv run ruff format --check .`: hibátlan; `uv sync --frozen`: rendben.
+- `docker compose config -q`; a `db` konténer `healthy`.
+- `docker build`, majd `docker run --read-only --network host --env-file .env koltes:dev`: `alembic heads` → `0001 (head)`, `alembic upgrade head` lefut, `alembic current` → `0001 (head)`.
+- `scripts/check-tools.sh M2`: exit 0.
+- A CI-ban (Postgres service-szel) még nem futott: a push után derül ki.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

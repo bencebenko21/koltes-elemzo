@@ -1,0 +1,25 @@
+# Helyi fejlesztés (SPEC 5). M2/b: csak az adatbázis; az API és a worker az M2/c-ben jön.
+# A változók a .env-ből (lásd .env.example és README).
+name: koltes
+
+services:
+  db:
+    # PostgreSQL 18.7 (trixie), digestre rögzítve; döntés: docs/decisions/0006
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_USER: ${PGUSER:?hiányzik a .env-ből}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?hiányzik a .env-ből (lásd README)}
+      POSTGRES_DB: ${PGDATABASE:?hiányzik a .env-ből}
+    ports:
+      - "127.0.0.1:${PGPORT:-5432}:5432"
+    volumes:
+      # a 18-as image a /var/lib/postgresql/18/docker alá ír
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  pgdata:

@@ -6,18 +6,28 @@ Banki kivonatszerű CSV feltöltése, validálása, kategorizálása és havi ö
 Követelmények: [SPEC.md](SPEC.md). Állapot: **M1 kész**: health app, CI, GHCR, kind, Argo CD; a main-re került változás magától megjelenik a dev környezetben ([bizonyíték](docs/evidence/m1-gitops.md)).
 
 ## Előfeltételek
-- Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/)
+- Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/), Docker Compose (a teszt-adatbázishoz), `openssl`
 - A további mérföldkövekhez szükséges eszközök: `scripts/check-tools.sh M7`
 
 ## Telepítés és ellenőrzés
 ```bash
-scripts/check-tools.sh M0      # kötelező eszközök M0-ig
+scripts/check-tools.sh M2      # kötelező eszközök M2-ig
 uv python install 3.12         # ha a Python 3.12 hiányzik
 uv sync                        # virtuális környezet és függőségek (uv.lock szerint)
-uv run pytest                  # tesztek
+
+# helyi .env véletlen jelszóval (egyszer; a jelszó nem íródik ki, a .env nincs a Gitben)
+cp .env.example .env
+sed -i "s/^PGPASSWORD=.*/PGPASSWORD=$(openssl rand -hex 16)/" .env
+
+docker compose up -d db        # PostgreSQL 18 (127.0.0.1:5432), adat a koltes_pgdata volume-ban
+uv run --env-file .env pytest  # minden teszt, az integrációsak valódi PostgreSQL-lel
 uv run ruff check .            # lint
 uv run ruff format --check .   # formázás ellenőrzése
 ```
+- Gyors futás adatbázis nélkül: `uv run pytest -m "not integration"`. Adatbázis nélkül a sima `uv run pytest` egyértelmű üzenettel leáll.
+- A tesztek a külön `koltes_test` adatbázist használják (minden futáskor üres sémára migrálva), a fejlesztői `koltes` adatai megmaradnak.
+- Migráció kézzel: `uv run --env-file .env alembic upgrade head`.
+- Az adatbázis leállítása: `docker compose stop db`; törlése az adatokkal együtt: `docker compose down -v`.
 
 ## Futtatás helyben
 ```bash
