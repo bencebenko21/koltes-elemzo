@@ -3,7 +3,7 @@
 [![ci](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml/badge.svg)](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml)
 
 Banki kivonatszerű CSV feltöltése, validálása, kategorizálása és havi összesítése.
-Követelmények: [SPEC.md](SPEC.md). Állapot: **M2 kész**: API, worker, PostgreSQL-alapú job-sor, tesztek (egység, integrációs, E2E) helyben, CI-ban és a dev Kubernetes-környezetben ([M2 bizonyíték](docs/evidence/m2-kubernetes.md), [M1 bizonyíték](docs/evidence/m1-gitops.md)).
+Követelmények: [SPEC.md](SPEC.md). Állapot: **M3 kész**: Trivy-vizsgálat, SBOM, gitleaks és titokkezelés a CI-ban, rögzített eszközverziókkal ([M3 bizonyíték](docs/evidence/m3-security.md), [M2](docs/evidence/m2-kubernetes.md), [M1](docs/evidence/m1-gitops.md)).
 
 ## Előfeltételek
 - Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/), Docker Compose (a teszt-adatbázishoz), `openssl`

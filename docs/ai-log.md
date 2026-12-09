@@ -487,7 +487,38 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 - Syft: SPDX-2.3, 118 csomag, köztük `fastapi 0.166.0`, `psycopg 3.3.9`, `python 3.12.16`; 2,4 MB.
 - A workflow YAML beolvasva: jobok `test, e2e, image, deploy-dev`; az `image`-nek nincs job-feltétele, a login lépésé és a push lépésé `github.event_name == 'push' && github.ref == 'refs/heads/main'`; a `deploy-dev` változatlan; minden `uses` 40 jegyű SHA.
 - `uv run --env-file .env pytest -q`: 144 passed; ruff hibátlan; `gitleaks git`: no leaks found.
-- CI-ban még nem futott: a push után derül ki.
+- CI (a felhasználó pusholta a `4618633`-at; PR #4):
+  - `secrets` push (`48404789073`) és PR (`48404802411`): zöld;
+  - `ci` PR-futás (`48404802409`): `test`, `e2e`, `image` zöld (az `image` 52 mp); a lépések: build, `install-tools.sh trivy syft` („checksum egyezik”), Trivy (debian 13.8 és 24 python-pkg cél, mind 0 kritikus), Syft, `upload-artifact`; a `docker/login-action` és a „push (csak main)” lépés `skipped`; a `deploy-dev` kimaradt.
+  - Artifact: `sbom-e78fdb0…` (PR-futásban a `github.sha` a PR merge commitja), 331 730 bájt tömörítve, lejár 2027-03-09. `gh run download 48404802409 -n sbom-e78fdb0…`: `sbom.spdx.json`, 2,49 MB, SPDX-2.3, 118 csomag, `Tool: syft-1.57.2`.
+  - `docker manifest inspect …:sha-e78fdb0…`: exit 1, a PR-image nem került a GHCR-be; kontrollként a main `sha-579957c…` image-e: exit 0.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: M3/c (merge, bizonyíték, M3 lezárása)
+
+**Kérés**
+- A merge előtti ellenőrzés, a felhasználó fast-forward pusha után a main-futás, a dev és az SBOM ellenőrzése, a minta-SBOM a `docs/evidence/` alá, a bizonyíték és a napló lezárása.
+
+**Eredmény**
+- A merge előtt: az `origin/main` a `043f15e`-n, az `m3` őse; a PR #4 ready, MERGEABLE, minden ellenőrzés zöld. A munkafában lévő naplósor miatt a `git checkout main` hibát adott volna, ezért checkout nélküli pusht javasoltam: a felhasználó `git push origin m3:main`-t futtatott. Merge commit nincs, a PR #4 „merged” (21:15:21Z).
+- Main `ci` (`48407002864`): mind a négy job zöld; az `image` jobban most a login és a push is lefutott (`digest: sha256:7bed65d0…`). `secrets` (`48407002722`): 20 commit, „no leaks found”.
+- A bot commitja `4c6838b` (rá 0 futás); az Argo CD 21:22:13Z-kor telepítette, `Synced Healthy`.
+- `docs/evidence/m3-sbom.spdx.json`: a main-futás artifactja változatlanul (2,49 MB, a sha256 egyezik a letöltöttel). A gitleaks nem talál benne semmit, ezért a `secrets` workflow nem fog rá jelezni.
+- `docs/evidence/m3-security.md`; README állapot „M3 kész”.
+
+**Hibák**
+- A dev ellenőrzésénél a 8000-es port foglalt volt („bind: address already in use”), a port-forward elindulás után leállt, ezért az első curl és E2E nem érte el az API-t. WSL-ben nem futott ilyen folyamat (valószínűleg a Windows oldalon vagy a felhasználó munkamenetében foglalt); nem nyúltam hozzá, a 8002-es porttal megismételtem.
+- Az Argo-várakozó ciklus a podok indulásakor még `Progressing`-et látott; 15 mp-cel később `Synced Healthy`.
+
+**Ellenőrzés**
+- `gh run watch 48407002864 --exit-status`: exit 0.
+- `docker manifest inspect …:sha-4618633…`: exit 0 (a GHCR-en van).
+- `kubectl -n argocd get application koltes-dev`: `Synced Healthy 4c6838b…`; podok: `api`, `worker` (új), `db-0` Running.
+- Port-forward (8002) után `/health/live`: `commit` `4618633…`; `/health/ready`: ok; `uv run pytest e2e -v`: 3 passed.
+- `gh run download 48407002864 -n sbom-4618633…`: SPDX-2.3, 118 csomag, `Tool: syft-1.57.2`.
+- **Az M3 „Kész, ha” feltétele teljesült** (zöld pipeline, letölthető SBOM).
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
