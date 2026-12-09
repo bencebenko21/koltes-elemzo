@@ -80,3 +80,28 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-09: Push előtti ellenőrzés és M1/b (CI, GHCR)
+
+**Kérés**
+1. Push előtt: a git log szerzői címeinek ellenőrzése; titokra utaló minták keresése a teljes történetben.
+2. M1/b pontos terve (workflow, jobonkénti jogosultságok, rögzített action-verziók), jóváhagyás után a megvalósítás. A `gh repo create` és a `git push` parancsot a felhasználó futtatja.
+
+**Eredmény**
+- Szerzői cím: mindkét commit a személyes címmel készült. A felhasználó döntése: noreply címre átírva (`git config user.email` csak ebben a repóban, majd `git rebase -r --root --exec 'git commit --amend --no-edit --reset-author'`). Az új hash-ek: M0 `5a2e81d` (korábban `f940ce5`), M1/a `e96a86e` (korábban `deb71e4`). A `--reset-author` miatt a két commit dátuma az átírás időpontja lett. A repó fájljaiban nem volt hivatkozás a régi hash-ekre.
+- Titok-keresés (a teljes történetben, kézi `git grep` mintákkal): nincs `.env` vagy kulcsfájl, nincs token- vagy kulcsminta; csak ártalmatlan találatok (`.gitignore`, `.dockerignore`, SPEC szöveg). A gitleaks az M3-ban jön.
+- M1/b:
+  - `.github/workflows/ci.yml`: `test` job (push és PR), `image` job (csak main push) a GHCR-be `sha-<teljes SHA>` taggel; workflow szinten `permissions: {}`, jobonként a szükséges; `paths-ignore` a hurokvédelemhez; `concurrency`.
+  - Action-ök commit SHA-ra rögzítve. A felhasználó kérése: legalább 7 napos kiadás. A `setup-uv` v10.4.2 (2026-12-03) túl friss volt, helyette v10.4.1 (2026-12-01); a v10.4.2 egy általunk nem használt beállítás hibáját javítja.
+  - `docs/decisions/0003-github-actions-ghcr.md`, README: CI-badge, image neve, hibaelhárítás (`gh auth refresh -s workflow`, privát GHCR-csomag).
+  - A korábbi terv „Workflow permissions: Read and write” kézi lépése elmaradt: a jobonkénti `permissions` ezt felülírja.
+
+**Hibák**
+- Nem volt.
+
+**Ellenőrzés**
+- Helyben: `uv run pytest` (3 passed), `uv run ruff check .`, `uv run ruff format --check .`; a workflow YAML-t PyYAML-lel beolvastuk, és ellenőriztük, hogy minden `uses` 40 jegyű SHA-ra mutat.
+- A CI tényleges futása és a GHCR-image lehúzása a push után következik; még nem próbáltuk ki.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
