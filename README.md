@@ -3,7 +3,7 @@
 [![ci](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml/badge.svg)](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml)
 
 Banki kivonatszerű CSV feltöltése, validálása, kategorizálása és havi összesítése.
-Követelmények: [SPEC.md](SPEC.md). Állapot: **M1 folyamatban** (a: health app és Docker image; b: CI és GHCR; c1: kind, Argo CD, dev környezet; c2: automatikus telepítés devbe).
+Követelmények: [SPEC.md](SPEC.md). Állapot: **M1 kész**: health app, CI, GHCR, kind, Argo CD; a main-re került változás magától megjelenik a dev környezetben ([bizonyíték](docs/evidence/m1-gitops.md)).
 
 ## Előfeltételek
 - Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/)

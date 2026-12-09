@@ -154,11 +154,17 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 - `docs/decisions/0005-gitops-argocd.md`; README: „Munkafolyamat (GitOps)” rész és hibaelhárítás a `git pull --rebase`-ről.
 
 **Hibák**
-- (a push utáni próba után kiegészítendő)
+- Nem volt. A próba elsőre sikerült; az Argo CD kézi frissítés nélkül, a bot commitja után 41 mp-cel telepített.
 
 **Ellenőrzés**
 - Helyben: lásd a commit előtti kimeneteket (pytest, ruff, docker build a `GIT_SHA`-val, cache-próba); a `sed` lépést egy másolaton szimuláltuk (helyes csere, és rossz formátumú sornál a `grep` miatt exit 1).
-- A push utáni végső próba kimenetei: `docs/evidence/m1-gitops.md` (a push után készül).
+- Végső próba (a felhasználó pusholta a `3e33c15`-öt), részletes kimenetek: `docs/evidence/m1-gitops.md`.
+  - `gh run watch 48369551063 --exit-status`: `test` 12 mp, `image` 32 mp, `deploy-dev` 7 mp, exit 0.
+  - `git pull --rebase` után a `git log`: `9986ea6 github-actions[bot] … deploy(dev): sha-3e33c15`; a diff csak a `newTag` sor (`sha-def80b3…` → `sha-3e33c15…`).
+  - `gh run list --commit 9986ea6…`: 0 futás (a hurokvédelem működik).
+  - `koltes-dev`: `Synced`, `Healthy`, revízió `9986ea6…`; a szinkron-történet szerint 18:07:00Z-kor, kézi frissítés nélkül.
+  - `curl /health/live`: `{"status":"ok","commit":"3e33c1570fe12e381c5f560dd0849f149c4fbd9d"}`.
+- **Az M1 „Kész, ha” feltétele teljesült.**
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
