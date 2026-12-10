@@ -617,3 +617,32 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-10: M4/c1 (első kiadás: `v0.1.0`)
+
+**Kérés**
+- Az M4/b merge-e után a main-futás és a bot-commit ellenőrzése, majd a `v0.1.0` tag parancsa arra a commitra, amit a bot-commit megnevez.
+- A tag-futás ellenőrzése.
+- Az M4/c1 commit az `m4c1` ágra, nem a main-re (a main-re léptetést a felhasználó végzi):
+  - a bizonyíték első fele a `v0.1.0` adataival, a második fele jelölt placeholder;
+  - a naplóba és a 0010-be: rollback után a következő kiadás `v0.2.1`, nem a `v0.2.0` újratagelése.
+
+**Eredmény**
+- Main `ci` (`48633096117`): `test`, `e2e`, `image`, `deploy-dev` zöld; `release`, `deploy-prod` kimaradt. A bot commitja `57d71c2 deploy(dev): sha-ed194b8`, rá 0 futás; a dev `Synced Healthy 57d71c2`.
+- A felhasználó a `v0.1.0`-t (annotált) az `ed194b8`-ra tette és pusholta.
+- Tag-futás (`48633936421`): `test`, `release`, `deploy-prod` zöld; `e2e`, `image`, `deploy-dev` kimaradt. A `v0.1.0` digestje a GHCR-en `sha256:0e8dfa5e…`, ugyanaz, mint a `sha-ed194b8…`-é. Bot-commit: `07ce5fb deploy(prod): v0.1.0`, rá 0 futás.
+- A prod `Synced Healthy 07ce5fb`, `:v0.1.0` image-dzsel.
+- A `v0.2.0`-hoz új, image-dzsel rendelkező main-commit kell, mert a main HEAD bot-commit, az `ed194b8` pedig már `v0.1.0`. Ez a commit lesz az.
+- `docs/evidence/m4-release-rollback.md` (1–2. rész; a 3–5. rész placeholder). 0010: „Rollback (`git revert`)” rész, benne a verziószám-szabály: rollback után a következő kiadás `v0.2.1`, nem a `v0.2.0` újratagelése.
+
+**Hibák**
+- A Trivy-összesítő első kiszűrése a futás naplójából üres volt (rossz `grep`-minta); a lépés kimenetét külön kiszűrve megvan.
+
+**Ellenőrzés**
+- `gh run view 48633936421`: a jobok állapota fent; a `release` naplójában a `check`, a Trivy (debian 13.8: 0, 23 python-pkg: 0) és a „OK …:v0.1.0 = …:sha-ed194b8… = sha256:0e8dfa5e…” sor.
+- `docker buildx imagetools inspect …:v0.1.0`: `docker v2` manifest, `sha256:0e8dfa5e…`.
+- `git show 07ce5fb`: csak a prod `newTag` (`sha-9eb130f…` → `v0.1.0`); `gh run list --commit 07ce5fb…`: 0.
+- Prod port-forwarddal: `/health/live` commit `ed194b8…`, `/health/ready` ok, E2E 3 passed; jelölő feltöltés `ecda1754-…` `done`.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

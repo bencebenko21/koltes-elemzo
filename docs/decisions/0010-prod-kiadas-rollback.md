@@ -38,7 +38,15 @@ A SPEC 6 és 9.7 szerint a kind fürtben `dev` és `prod` namespace van, mindket
 - A mérés közben félreolvastam az első eredményt: a saját digest-kiolvasásom az index digestjét (`a930…`) adta, egy csak `v2`-t elfogadó curl-lekérés viszont az indexen belüli manifestet (`87fa…`). Ebből először azt hittem, hogy már a másolás is megváltoztatja a manifestet. A `{{json .Manifest}}` kiírása mutatta meg, hogy egy index jött létre.
 - Mivel a viselkedés buildx-verziótól függhet, a `release.sh promote` a címkézés után összeveti a két digestet. A kapcsoló nélküli másolattal kipróbálva: „a v0.0.1 digestje (…a930…) eltér …(…87fa…)”, exit 1.
 
-## Indoklás
+### Rollback (`git revert`)
+- A rossz kiadás `deploy(prod): vX.Y.Z` bot-commitját `git revert`-tel visszavonjuk, és a main-re pusholjuk. A revert csak a prod overlay `newTag` sorát állítja vissza az előző verzióra.
+- A revert-commit nem indít CI-t (`paths-ignore`, mert csak a `deploy/overlays/*/kustomization.yaml` változik); az Argo CD a következő lekérdezéskor (kb. 3 perc) visszaszinkronizál.
+- Csak az app áll vissza, a séma nem (SPEC 9.6): a migrációk visszafelé kompatibilisek, `alembic downgrade` nincs.
+- **Rollback után a következő kiadás új verziószámot kap (pl. `v0.2.0` visszavonása után `v0.2.1`), nem a `v0.2.0` újratagelését.** Indok:
+  - a `v0.2.0` image a GHCR-en marad, és a `release.sh` kiadott verziót nem ír felül („már létezik”);
+  - egy Git-tag áthelyezése (törlés és újra-push) elrejtené, mi futott a prodban; a klónokban a régi tag megmaradhat, és ugyanaz a név két különböző commitot jelölhetne;
+  - így minden verziószám pontosan egy commitot és egy digestet jelöl, a visszavont verzió is visszakereshető.
+
 - Ugyanaz a base mindkét környezetben: a prod pontosan azt a manifestet kapja, amit a dev kipróbált.
 - Újraépítés nélküli kiadás: a prodba pontosan az a digest kerül, amit a main-futás tesztelt, átvizsgált, aminek SBOM-ja van, és ami a devben már futott. Egy újraépítés más digestet adna (időbélyegek), és a `sha-<SHA>` címke felülírása a dev image-ét is megváltoztatná.
 - `docker buildx imagetools` és nem új eszköz (crane, regctl, skopeo): a runneren a buildx megvan; a registry API curl-lel is működne (kipróbálva: a nyers manifest PUT-ja megőrzi a digestet), de tokenkezelés kellene hozzá.
