@@ -646,3 +646,36 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-10: M4/c2 (`v0.2.0`, rollback, M4 lezárása)
+
+**Kérés**
+- A `v0.2.0` tag helye a bot-commit üzenetéből, a parancsok a felhasználónak.
+- A `v0.2.0` ellenőrzése: Argo, `/health/live` (`e27173b…`), a digest eltér a `v0.1.0`-étól, a jelölő feltöltés `done` és ugyanaz a riport, prod E2E; az evidence 3. része; a rollback parancsa (futtatás nélkül).
+- A rollback után: Argo, `/health/live` (`ed194b8…`), jelölő, E2E, 0 `ci` futás a revertre; az evidence 4–5. része a visszaállítási idővel.
+- Az M4/c2 commit előtt az `m4c1` ág az `origin/main`-re, a módosítások arra.
+
+**Eredmény**
+- A felhasználó az `e27173b`-t a main-re léptette. Main `ci` (`48635988534`) zöld, bot-commit `e96ce75 deploy(dev): sha-e27173b`.
+- `v0.2.0` (annotált) az `e27173b`-re. Tag-futás (`48637011453`) zöld; a `v0.2.0` digestje `af586c2a…` (= `sha-e27173b…`, ≠ `v0.1.0` `0e8dfa5e…`); bot-commit `c967134 deploy(prod): v0.2.0`, rá 0 futás.
+- Rollback: a felhasználó a `c967134` revertjét (`4209078`) pusholta 20:19:19Z-kor. Az Argo 20:22:29Z-kor szinkronizált; az `api` 20:22:32Z-kor Ready, vagyis 3 perc 13 mp alatt állt vissza a `v0.1.0`.
+- Az evidence 3–5. része kitöltve, placeholder nem maradt. A 0010 lezárva a mért idővel; README: „Rollback (`git revert`)” rész és „M4 kész” állapot.
+- Az `m4c1` ág fast-forwarddal az `origin/main`-re (`4209078`) került; a nem commitolt evidence-módosítás érintetlen maradt.
+
+**Hibák**
+- A felhasználó üzenetében a push időpontja helyén a sablonszöveg maradt („<ide az UTC idő>”). Az időpontot a GitHub repository activity API-ból vettem (`push c967134->4209078`, 20:19:19Z); a `secrets` futás 20:19:22Z-kor indult, ez megerősíti.
+- A 0010-be először ellenőrzés nélkül írtam be egy kézi Argo-frissítési parancsot a gyorsabb rollbackhez; kiegészítettem azzal, hogy nem próbáltuk ki.
+
+**Ellenőrzés**
+- `v0.2.0` után: `koltes-prod` `Synced Healthy c967134`; `/health/live` commit `e27173b…`; a jelölő `ecda1754-…` `done`, a riport income `250000.00`, expense `4321.00`; E2E 3 passed. `docker buildx imagetools inspect`: `v0.1.0` `0e8dfa5e…`, `v0.2.0` és `sha-e27173b…` `af586c2a…`, mind `docker v2` manifest.
+- A revert előtt egy eldobható klónban: a `git revert --no-edit c967134` tisztán alkalmazható, csak a prod `newTag` (`v0.2.0` → `v0.1.0`).
+- A rollback után:
+  - `gh run list --workflow ci.yml --commit 4209078…`: 0; csak a `secrets` futott, zöld;
+  - `koltes-prod` `Synced Healthy 4209078`, szinkron-történet 3: `4209078` 20:22:29Z; `api`, `worker` `:v0.1.0`, a `v0.1.0` korábbi ReplicaSetje (`api-6b56d65bf8`) állt vissza;
+  - `/health/live` commit `ed194b8…`; `/health/ready` ok;
+  - a jelölő `done`, `attempts` 1; a riport bájtra azonos a `v0.2.0` alattival (`cmp -s`);
+  - E2E 3 passed; a dev változatlan (`sha-e27173b…`).
+- **Az M4 „Kész, ha” feltétele teljesült** (dev és prod fut Gitből, a visszaállítás kipróbálva).
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

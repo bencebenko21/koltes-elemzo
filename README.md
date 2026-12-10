@@ -3,7 +3,7 @@
 [![ci](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml/badge.svg)](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml)
 
 Banki kivonatszerű CSV feltöltése, validálása, kategorizálása és havi összesítése.
-Követelmények: [SPEC.md](SPEC.md). Állapot: **M3 kész**: Trivy-vizsgálat, SBOM, gitleaks és titokkezelés a CI-ban, rögzített eszközverziókkal ([M3 bizonyíték](docs/evidence/m3-security.md), [M2](docs/evidence/m2-kubernetes.md), [M1](docs/evidence/m1-gitops.md)).
+Követelmények: [SPEC.md](SPEC.md). Állapot: **M4 kész**: dev és prod környezet Gitből, kiadás `v*` taggel, rollback `git revert`-tel, kipróbálva ([M4 bizonyíték](docs/evidence/m4-release-rollback.md), [M3](docs/evidence/m3-security.md), [M2](docs/evidence/m2-kubernetes.md), [M1](docs/evidence/m1-gitops.md)).
 
 ## Előfeltételek
 - Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/), Docker Compose (a teszt-adatbázishoz), `openssl`
@@ -97,6 +97,20 @@ git push origin v0.1.0
 ```
 - Ha a tag rossz commitra került, a `release` job elbukik, és a hibaüzenet megadja a javító parancsokat.
 - Kiadott verzió nem írható felül: egy már létező `vX.Y.Z` a GHCR-en hibát ad.
+
+### Rollback (`git revert`)
+A rossz kiadás `deploy(prod): vX.Y.Z` bot-commitját kell visszavonni; a prod overlay az előző verzióra áll, CI nem fut, az Argo CD kb. 3 percen belül visszaszinkronizál. A séma nem áll vissza (SPEC 9.6).
+```bash
+git fetch origin
+git log --oneline -10 origin/main                 # a visszavonandó "deploy(prod): vX.Y.Z" commit
+git switch --detach origin/main
+git revert --no-edit <deploy(prod) commit>
+git push origin HEAD:main
+curl localhost:8001/health/live                   # port-forward után: a commit mező az előző verzióé
+```
+- Rollback után a következő kiadás új verziószámot kap (pl. `v0.2.1`), a visszavont `vX.Y.Z` nem tagelhető újra.
+- Kipróbálva: [docs/evidence/m4-release-rollback.md](docs/evidence/m4-release-rollback.md) (push után 3 perc 13 mp alatt).
+
 
 ## Helyi Kubernetes (kind + Argo CD)
 Kell hozzá: Docker. A `kind` és a `kubectl` rögzített verzióját a script tölti le a `.tools/bin` alá (sudo nélkül).

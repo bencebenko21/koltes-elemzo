@@ -1,7 +1,7 @@
 # 0010: Prod környezet, kiadás verziótaggel, rollback git reverttel
 
 - Dátum: 2026-12-10
-- Állapot: elfogadva (M4/a: prod környezet; M4/b: kiadás `v*` tagre; a rollback-próba az M4/c-ben egészül ki)
+- Állapot: elfogadva (M4/a: prod környezet; M4/b: kiadás `v*` tagre; M4/c: kiadás és rollback kipróbálva, [bizonyíték](../evidence/m4-release-rollback.md))
 
 ## Kontextus
 A SPEC 6 és 9.7 szerint a kind fürtben `dev` és `prod` namespace van, mindkettőben saját PostgreSQL, API és worker. A prod overlayt a `v*` tag frissíti, a rollback `git revert`. A Kubernetes Secretet a bootstrap script generálja.
@@ -41,6 +41,7 @@ A SPEC 6 és 9.7 szerint a kind fürtben `dev` és `prod` namespace van, mindket
 ### Rollback (`git revert`)
 - A rossz kiadás `deploy(prod): vX.Y.Z` bot-commitját `git revert`-tel visszavonjuk, és a main-re pusholjuk. A revert csak a prod overlay `newTag` sorát állítja vissza az előző verzióra.
 - A revert-commit nem indít CI-t (`paths-ignore`, mert csak a `deploy/overlays/*/kustomization.yaml` változik); az Argo CD a következő lekérdezéskor (kb. 3 perc) visszaszinkronizál.
+- Kipróbálva (M4/c): a `v0.2.0` → `v0.1.0` rollback a push után 3 perc 13 másodperc alatt szolgált újra; ennek szinte egésze az Argo CD 3 perces Git-lekérdezése. Gyorsabb visszaálláshoz a revert-push után kézi frissítés kérhető (`kubectl -n argocd annotate application koltes-prod argocd.argoproj.io/refresh=normal`; ezt nem próbáltuk ki).
 - Csak az app áll vissza, a séma nem (SPEC 9.6): a migrációk visszafelé kompatibilisek, `alembic downgrade` nincs.
 - **Rollback után a következő kiadás új verziószámot kap (pl. `v0.2.0` visszavonása után `v0.2.1`), nem a `v0.2.0` újratagelését.** Indok:
   - a `v0.2.0` image a GHCR-en marad, és a `release.sh` kiadott verziót nem ír felül („már létezik”);
