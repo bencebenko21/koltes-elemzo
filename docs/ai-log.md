@@ -551,3 +551,69 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-10: M4/a merge utáni ellenőrzés és M4/b (kiadás `v*` tagre)
+
+**Kérés**
+- Az M4/a merge-e után: bootstrap kétszer és a prod-ellenőrzések.
+- M4/b a jóváhagyott terv szerint. A felhasználó kiegészítései:
+  - tagnél ne legyen újraépítés: a meglévő `sha-<SHA>` digestje kapjon `vX.Y.Z` címkét, a teszt kapuőrként fusson;
+  - a `deploy-dev` és a `deploy-prod` külön `concurrency` csoportban, mindkettő `git pull --rebase` után pusholjon;
+  - a `release` checkoutja `fetch-depth: 0`;
+  - a helyi `registry:2` próba eredményét a továbblépés előtt mutassam meg;
+  - a mellékhatás (a régebbi várakozó prod-deploy törlődik), a mérés és a félreolvasásom kerüljön a 0010-be.
+
+**Eredmény (M4/a, merge után)**
+- A felhasználó fast-forwarddal pusholta a main-t (`ea65e32`). Main `ci` (`48628179434`): mind a négy job zöld; a bot commitja `f527851`, rá 0 futás.
+- Az Argo: `koltes-dev` és `koltes-prod` `Synced Healthy` (`f527851`).
+- A prod saját `db-0`-val és saját `data-db-0` PVC-vel fut (más PV, mint a devé); a migrációt az init container futtatta („Running upgrade -> 0001”).
+
+**Eredmény (M4/b)**
+- `scripts/release.sh`:
+  - `check`: tagforma, a commit a main őse, a `vX.Y.Z` még nincs, a `sha-<SHA>` létezik; bot-commitra tagelésnél a hibaüzenet megnevezi a tagelendő commitot és a javító parancsokat;
+  - `promote`: `imagetools create --prefer-index=false`, majd a digestek összevetése.
+- `ci.yml`:
+  - `tags: ["v*"]`;
+  - az `e2e` és az `image` tagnél kimarad;
+  - új `release` (`needs: test`) és `deploy-prod` job;
+  - a `deploy-dev` és a `deploy-prod` saját `concurrency` csoportban.
+- 0010: kiadás, mérés, a kapcsoló indoklása, mellékhatás, alternatívák. README „Kiadás a prodba”.
+- Az `m4` ágat fast-forwarddal az `origin/main`-re (`f527851`) hoztam.
+
+**Hibák**
+- A Docker Desktop nem futott a Windows oldalon, ezért a fürt nem volt elérhető. A felhasználó elindította; a dev `api` pod előbb `Unknown` volt, az Argo szinkronja után új podok jöttek.
+- A `registry:2` próbánál először félreolvastam az eredményt:
+  - a saját digest-kiolvasásom az új index digestjét (`a930cb0d…`) adta;
+  - egy csak `v2`-t elfogadó curl-lekérés az indexen belüli eredeti manifestet (`87fa3103…`);
+  - ebből először azt hittem, hogy már a másolás is megváltoztatja a manifestet.
+  
+  A `{{json .Manifest}}` kiírása mutatta meg, hogy az alapbeállítás egy manifest listát hoz létre. Ezután mértem le a `--prefer-index=false` változatot.
+- A `deploy-prod` tagforma-ellenőrzésének első próbája hibás volt: a `bash -c` nem kapta meg a `TAG` változót (nem exportáltam), ezért a `v0.1.0` is elbukott, és a naplósort már ezelőtt, a próba eredményét meg sem nézve commitoltam. A próbát `TAG=… bash -c`-vel megismételtem (`v0.1.0` exit 0; `v1.0;rm`, `v0.1.0/x`, üres: exit 1), és a még nem pusholt commitot javítottam.
+- A `release` job első változatában a `check` kimenetét `| tee -a "$GITHUB_OUTPUT"`-tal írtam. A lépés alapból `bash -e`, `pipefail` nélkül, így a `tee` elnyelte volna a hibát. Futtatás előtt vettem észre, átírva pipe nélkülire.
+
+**Ellenőrzés**
+- Bootstrap kétszer, mindkettő exit 0:
+  - 1. futás: dev `unchanged` / Secret „már létezik”; prod `namespace/prod created`, „koltes-db Secret létrehozva (prod)”, `koltes-prod created`;
+  - 2. futás: minden `unchanged` / „már létezik, változatlan”.
+  - A Secretek `uid`-ja és `resourceVersion`-je azonos maradt (dev `rv=12510`, prod `rv=27968`).
+  - A dev és a prod jelszava eltér (`cmp -s` kilépési kóddal, a jelszó nem jelent meg).
+- Prod port-forwarddal: `/health/live` commit `9eb130f…`, `/health/ready` ok. Egy prodba feltöltött fájl `done`, ugyanerre az azonosítóra a dev HTTP 404. `E2E_BASE_URL=http://localhost:8011 uv run pytest e2e`: 3 passed.
+- `registry:2` mérés a GHCR `sha-ea65e32…` image-ével (`87fa3103…`):
+  - alapbeállítással a tag digestje `a930cb0d…` (manifest lista);
+  - `--prefer-index=false`-szal `87fa3103…`, `docker v2` manifest.
+- `release.sh` egy eldobható klónban, helyi registry ellen:
+  1. `v1.0`: „a tag formája vX.Y.Z kell legyen”, exit 1;
+  2. mellékágon lévő commit: „nem a main egy commitjára mutat”, exit 1;
+  3. annotált tag az `f527851` bot-commitra: „nincs … sha-f527851… image. … Tageld azt a commitot, amit telepített: ea65e32…”, a javító parancsokkal, exit 1;
+  4. `v0.0.1` az `ea65e32`-re: a `check` `sha=` és `digest=87fa…` sort ad; a `promote` „OK … = 87fa…”;
+  5. ugyanaz a verzió újra: „már létezik”, exit 1;
+  6. leállított registry: „a registry nem válaszolt értelmezhetően”, exit 1.
+- Negatív digest-próba: a script `--prefer-index=false` nélküli másolata: „a v0.0.1 digestje (…a930…) eltér …(…87fa…)”, exit 1.
+- A prod `sed` a fájl másolatán: `sha-…` → `v0.1.0` → `v0.2.0`, más sor nem változott.
+- Trivy a CI parancsával (`--image-src remote`, a `87fa…` digestre): 0 kritikus, exit 0.
+- A workflow YAML beolvasva: a jobok feltételei, jogai és `concurrency` csoportjai a terv szerint; minden `uses` 40 jegyű SHA.
+- A `deploy-prod` a felhasználó kérésére (a tag csak `env`-en át, idézőjelezve kerülhet a szkriptbe) maga is ellenőrzi a tag formáját a `sed` előtt; kipróbálva: `v0.1.0` elfogadva, `v1.0;rm` és `v0.1.0/x` exit 1. A `github.ref_name` csak `env: TAG:`-ként szerepel.
+- Nem próbáltam ki: a valódi tag-futást a GitHubon (M4/c), a GHCR-re írást a `release` jobból, és a `deploy-prod` pushát. A `shellcheck` nincs telepítve.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

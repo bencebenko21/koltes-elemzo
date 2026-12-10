@@ -87,6 +87,17 @@ docker compose stop api worker        # leállítás (a db marad); adatokkal egy
 - Melyik commit fut a devben: `curl localhost:8000/health/live` → `{"status":"ok","commit":"<SHA>"}`.
 - Részletek: [docs/decisions/0005-gitops-argocd.md](docs/decisions/0005-gitops-argocd.md).
 
+## Kiadás a prodba (`v*` tag)
+A prodba csak olyan main-commit adható ki, amire a CI már épített image-et (`sha-<SHA>` a GHCR-en). A tag nem épít újra: a teszt után ugyanaz a digest kap `vX.Y.Z` címkét, és a CI a `deploy/overlays/prod` `newTag`-jét `vX.Y.Z`-re állítja (`deploy(prod): vX.Y.Z` commit). Részletek: [docs/decisions/0010-prod-kiadas-rollback.md](docs/decisions/0010-prod-kiadas-rollback.md).
+```bash
+git fetch origin
+git log --oneline -5 origin/main          # a legutóbbi "deploy(dev): sha-xxxxxxx" commit
+git tag -a v0.1.0 -m v0.1.0 <xxxxxxx>     # a bot-commit által megnevezett commitra, nem a main HEAD-re
+git push origin v0.1.0
+```
+- Ha a tag rossz commitra került, a `release` job elbukik, és a hibaüzenet megadja a javító parancsokat.
+- Kiadott verzió nem írható felül: egy már létező `vX.Y.Z` a GHCR-en hibát ad.
+
 ## Helyi Kubernetes (kind + Argo CD)
 Kell hozzá: Docker. A `kind` és a `kubectl` rögzített verzióját a script tölti le a `.tools/bin` alá (sudo nélkül).
 ```bash

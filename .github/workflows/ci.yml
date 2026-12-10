@@ -1,10 +1,14 @@
 # CI: teszt, lint, E2E, image build, Trivy és SBOM minden pushra és PR-re; main-en push a GHCR-be és dev-telepítés.
+# v* tagnél nincs újraépítés: a teszt után a main-en már megépített sha-<SHA> image kap vX.Y.Z címkét,
+# és a prod overlay frissül (docs/decisions/0010).
 # Az action-ök commit SHA-ra rögzítve, a megjegyzésben a verzió és a kiadás napja.
 name: ci
 
 on:
   push:
     branches: [main]
+    # kiadás a prodba (SPEC 9.7); a paths-ignore tag-pushnál nem érvényes
+    tags: ["v*"]
     # hurokvédelem (SPEC 9.7): a CI image-tag-frissítő commitja ne indítson új futást
     paths-ignore: ["deploy/overlays/*/kustomization.yaml"]
   pull_request:
@@ -58,6 +62,8 @@ jobs:
   # a tesztek HTTP-n mennek ellene (e2e/). A jelszó ugyanaz a rögzített, nem titkos
   # CI-érték, mint a test jobban (docs/decisions/0006); a Compose a job env-jéből olvassa.
   e2e:
+    # tagnél kimarad: a kiadás nem épít image-et, a helyben épített Compose-stack nem a kiadott image
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -89,6 +95,7 @@ jobs:
   # nem fut, forkból jövő PR-nél pedig a token csak olvasható (0009).
   image:
     needs: [test, e2e]
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -134,6 +141,10 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    # saját csoport: a dev- és a prod-deploy nem szorítja ki egymás várakozó futását (0010)
+    concurrency:
+      group: deploy-dev
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (2026-07-20)
         with:
@@ -150,5 +161,78 @@ jobs:
           git add deploy/overlays/dev/kustomization.yaml
           if git diff --cached --quiet; then echo "nincs változás"; exit 0; fi
           git commit -m "deploy(dev): sha-${GITHUB_SHA::7}"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+  # Kiadás v* tagre (SPEC 9.7, docs/decisions/0010): újraépítés nélkül. Ellenőrzi a tag formáját,
+  # hogy a commit a main-en van, hogy a vX.Y.Z még nincs a GHCR-en és a sha-<SHA> image létezik;
+  # a Trivy újravizsgálja, majd a vX.Y.Z címke bájtra pontosan ugyanarra a digestre kerül.
+  release:
+    needs: test
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REPO: ghcr.io/${{ github.repository_owner }}/koltes-elemzo
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (2026-07-20)
+        with:
+          fetch-depth: 0 # a merge-base --is-ancestor ellenőrzéshez teljes történet és origin/main kell
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0 (2026-11-05)
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: ellenőrzések
+        id: check
+        # pipe nélkül: a lépés alapból pipefail nélküli bash -e, egy | tee elnyelné a hibát
+        run: |
+          out="$(scripts/release.sh check "$TAG")"
+          echo "$out"
+          echo "$out" >> "$GITHUB_OUTPUT"
+      - run: scripts/install-tools.sh trivy
+      # a kiadás óta megjelent, javítható kritikus hibával nem megy prodba (SPEC 9.8)
+      - name: Trivy (újravizsgálat)
+        env:
+          DIGEST: ${{ steps.check.outputs.digest }}
+        run: |
+          .tools/bin/trivy image --image-src remote --scanners vuln --severity CRITICAL --ignore-unfixed \
+            --exit-code 1 --no-progress "$REPO@$DIGEST"
+      - name: vX.Y.Z címke
+        run: scripts/release.sh promote "$TAG"
+
+  # GitOps: a prod overlay image tag-jét vX.Y.Z-re állítja és a main-re commitolja (SPEC 9.7).
+  # Saját concurrency csoport; egy csoportban legfeljebb egy várakozó futás marad (0010).
+  deploy-prod:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (2026-07-20)
+        with:
+          ref: main
+      - name: prod overlay image tag frissítése
+        run: |
+          # a TAG sed-mintába kerül: a release job már ellenőrizte, itt is csak vX.Y.Z mehet tovább
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "HIBA: érvénytelen tag: $TAG" >&2; exit 1; }
+          f=deploy/overlays/prod/kustomization.yaml
+          sed -i -E "s/^(\s*newTag:) (sha-[0-9a-f]{40}|v[0-9]+\.[0-9]+\.[0-9]+)$/\1 ${TAG}/" "$f"
+          grep -q "newTag: ${TAG}$" "$f"
+      - name: commit és push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deploy/overlays/prod/kustomization.yaml
+          if git diff --cached --quiet; then echo "nincs változás"; exit 0; fi
+          git commit -m "deploy(prod): ${TAG}"
           git pull --rebase origin main
           git push origin HEAD:main
