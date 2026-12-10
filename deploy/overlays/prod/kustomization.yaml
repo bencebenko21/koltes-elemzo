@@ -1,0 +1,12 @@
+# A prod környezet (SPEC 6, 9.7): saját namespace, saját PostgreSQL (a base StatefulSetje és PVC-je
+# itt külön példány) és saját koltes-db Secret (scripts/db-secret.sh prod, a bootstrap hívja).
+# A newTag sort a CI frissíti minden v* tagnél vX.Y.Z-re (M4/b). Az induló érték a dev egy már
+# kész image-e, az első kiadásig. Rollback: a deploy(prod) commit git revertje (docs/decisions/0010).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: prod
+resources:
+  - ../../base
+images:
+  - name: ghcr.io/bencebenko21/koltes-elemzo
+    newTag: sha-9eb130fa29a2babf8ebbe8af313e939a07528311

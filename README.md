@@ -90,18 +90,19 @@ docker compose stop api worker        # leállítás (a db marad); adatokkal egy
 ## Helyi Kubernetes (kind + Argo CD)
 Kell hozzá: Docker. A `kind` és a `kubectl` rögzített verzióját a script tölti le a `.tools/bin` alá (sudo nélkül).
 ```bash
-scripts/bootstrap.sh            # fürt + Argo CD + dev namespace + DB-Secret + dev Application; többször is futtatható
+scripts/bootstrap.sh            # fürt + Argo CD + dev és prod (namespace, DB-Secret, Application); többször is futtatható
 export PATH="$PWD/.tools/bin:$PATH"
-kubectl --context kind-koltes -n argocd get application koltes-dev   # Synced / Healthy
+kubectl --context kind-koltes -n argocd get applications             # koltes-dev, koltes-prod: Synced / Healthy
 kubectl --context kind-koltes -n dev get pods                         # db-0, api, worker: Running
 kubectl --context kind-koltes -n dev port-forward svc/api 8000:80    # másik terminálban:
 curl localhost:8000/health/live
 E2E_BASE_URL=http://localhost:8000 uv run pytest e2e                  # a három folyamat a dev ellen
 ```
-- A `dev` namespace-ben: PostgreSQL (`db` StatefulSet, 1 Gi PVC), `api` (init containerben `alembic upgrade head`) és `worker`. Részletek: [docs/decisions/0008-kubernetes-postgres.md](docs/decisions/0008-kubernetes-postgres.md).
+- A `dev` és a `prod` namespace-ben külön-külön: PostgreSQL (`db` StatefulSet, 1 Gi PVC), `api` (init containerben `alembic upgrade head`) és `worker`. Részletek: [docs/decisions/0008-kubernetes-postgres.md](docs/decisions/0008-kubernetes-postgres.md).
+- A prod ugyanígy érhető el: `kubectl --context kind-koltes -n prod port-forward svc/api 8001:80`. Saját adatbázisa és saját jelszava van ([docs/decisions/0010-prod-kiadas-rollback.md](docs/decisions/0010-prod-kiadas-rollback.md)).
 - Az adatbázis jelszavát a `scripts/db-secret.sh <namespace>` generálja a `koltes-db` Secretbe (a bootstrap hívja). Gitben nincs, és a script sehova nem írja ki. Meglévő Secretet nem ír felül.
 - Verziók és checksumok: [scripts/versions.env](scripts/versions.env).
-- Az Argo CD a GitHubról olvassa a `deploy/overlays/dev`-et (kb. 3 percenként), ezért csak a pusholt változás jelenik meg.
+- Az Argo CD a GitHubról olvassa a `deploy/overlays/dev`-et és a `deploy/overlays/prod`-ot (kb. 3 percenként), ezért csak a pusholt változás jelenik meg.
 - Argo CD felület: `kubectl --context kind-koltes -n argocd port-forward svc/argocd-server 8080:443`, majd `https://localhost:8080`, felhasználó `admin`. A kezdeti jelszó lekérdezése (a jelszót ne írd fájlba):
   ```bash
   kubectl --context kind-koltes -n argocd get secret argocd-initial-admin-secret \
@@ -112,7 +113,7 @@ E2E_BASE_URL=http://localhost:8000 uv run pytest e2e                  # a három
 ## Hibaelhárítás
 - **A `git push` elutasítva (`rejected … non-fast-forward` / `fetch first`):** közben a CI visszacommitolt a main-re. Javítás: `git pull --rebase`, majd újra `git push`.
 - **A push elutasítva a workflow-fájl miatt** (`refusing to allow an OAuth App to create or update workflow ... without workflow scope`): a `gh` tokenjéből hiányzik a `workflow` jogosultság. Javítás: `gh auth refresh -s workflow`, majd újra `git push`.
-- **A dev podjai `CreateContainerConfigError` állapotban vannak:** hiányzik a `koltes-db` Secret. Javítás: `scripts/bootstrap.sh` (vagy `scripts/db-secret.sh dev`); a podok utána maguktól elindulnak.
+- **A dev vagy a prod podjai `CreateContainerConfigError` állapotban vannak:** hiányzik a `koltes-db` Secret. Javítás: `scripts/bootstrap.sh` (vagy `scripts/db-secret.sh <namespace>`); a podok utána maguktól elindulnak.
 - **Az `api` pod `Init:CrashLoopBackOff`/`Init:Error` állapotban:** a migráció nem éri el az adatbázist. Induláskor ez rövid ideig normális, amíg a `db-0` elindul; ha tartós: `kubectl -n dev logs deploy/api -c migrate`.
 - **A `docker pull` jogosultsági hibát ad a GHCR-ről:** a csomag privát. GitHub → Packages → koltes-elemzo → Package settings → Change visibility → Public.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Helyi kind fürt + Argo CD + a dev Application. Idempotens: többször is futtatható.
+# Helyi kind fürt + Argo CD + a dev és a prod környezet (namespace, Secret, Application). Idempotens: többször is futtatható.
 # Csak a kind-<CLUSTER_NAME> kontextuson dolgozik, más fürthöz nem nyúl.
 # Használat: scripts/bootstrap.sh
 set -euo pipefail
@@ -50,14 +50,16 @@ k -n argocd rollout status deployment/argocd-repo-server --timeout=300s
 k -n argocd rollout status deployment/argocd-server --timeout=300s
 k -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
 
-# 3. A dev namespace és az adatbázis-jelszó Secretje, még az Application előtt,
-#    hogy a Postgres és az app első indulásakor már meglegyen (a Secret nincs Gitben)
-echo "== namespace és Secret: dev"
-k create namespace dev --dry-run=client -o yaml | k apply -f -
-"$root/scripts/db-secret.sh" dev
+# 3-4. Környezetenként (SPEC 9.7): előbb a namespace és a saját adatbázis-jelszó Secret
+#      (nincs Gitben, minden környezetnek külön véletlen jelszó), csak utána az Application,
+#      hogy a Postgres és az app első indulásakor a Secret már meglegyen.
+for env in dev prod; do
+  echo "== namespace és Secret: $env"
+  k create namespace "$env" --dry-run=client -o yaml | k apply -f -
+  "$root/scripts/db-secret.sh" "$env"
 
-# 4. A dev környezet Applicationje
-echo "== Application: koltes-dev"
-k apply -f "$root/deploy/argocd/app-dev.yaml"
+  echo "== Application: koltes-$env"
+  k apply -f "$root/deploy/argocd/app-$env.yaml"
+done
 
-echo "KÉSZ. Állapot: kubectl --context kind-$CLUSTER_NAME -n argocd get application koltes-dev"
+echo "KÉSZ. Állapot: kubectl --context kind-$CLUSTER_NAME -n argocd get applications"

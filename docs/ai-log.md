@@ -522,3 +522,32 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-10: M4 terv és M4/a (prod környezet)
+
+**Kérés**
+- Az M4 terve szeletekben (prod környezet, `v*` tag a prod overlayhez, rollback `git revert`-tel, kipróbálva), külön namespace-ben, saját Postgres-sel és Secrettel, idempotens bootstrappal.
+- A felhasználó döntései:
+  - a prod overlay `newTag`-je a verziótag (`vX.Y.Z`);
+  - rollback-próba két ép verzió között (`v0.2.0` → `v0.1.0`); a hibás verzió visszaállítása az M6-ban;
+  - `m4` ág, PR, fast-forward merge; a bootstrap az M4/a merge-e után fusson;
+  - M4/b: tagnél nincs újraépítés, csak egy `vX.Y.Z` címke a meglévő `sha-<SHA>` image digestjére (a teszt kapuőrként futhat);
+  - M4/b: a `deploy-dev` és a `deploy-prod` külön `concurrency` csoportban, mindkettő `git pull --rebase` után pusholjon.
+
+**Eredmény**
+- `m4` ág a `da5cd1b`-ről.
+- `deploy/overlays/prod/kustomization.yaml`: `namespace: prod`, `../../base`. Az induló `newTag` a dev már a GHCR-en lévő `sha-9eb130f…` image-e.
+- `deploy/argocd/app-prod.yaml` (`koltes-prod`): a dev Applicationnel azonos, csak a név, az útvonal és a cél-namespace más.
+- `scripts/bootstrap.sh`: a namespace, a `db-secret.sh` és az Application ciklusban fut a `dev prod` környezetekre, ebben a sorrendben.
+- `docs/decisions/0010-prod-kiadas-rollback.md` (első rész), 0008-ban hivatkozás, README a prodról.
+
+**Hibák**
+- Nem volt.
+
+**Ellenőrzés (merge előtt)**
+- `kubectl kustomize deploy/overlays/dev` és `…/prod` diffje: csak 6 `namespace: dev` → `namespace: prod` sor. Az erőforrások a prodban: 1 ConfigMap, 2 Deployment, 2 Service, 1 StatefulSet.
+- `bash -n scripts/bootstrap.sh`: hibátlan. `shellcheck` nincs telepítve, nem futott.
+- A fürtön a merge előtt nem próbáltam ki, mert az Argo a main-ről olvas. A bootstrap kétszeri futtatása, az Argo-állapot, a Secret-elkülönítés és az E2E a prod ellen a merge után jön, és az M4/b bejegyzésében rögzítem.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
