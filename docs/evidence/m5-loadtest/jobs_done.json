@@ -1,0 +1,19 @@
+{
+  "query": "sum(increase(koltes_job_completion_seconds_count{env=\"dev\",outcome=\"done\"}[2144s])) or vector(0)",
+  "time": 1797025213.7766805,
+  "response": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [
+        {
+          "metric": {},
+          "value": [
+            1797025213.777,
+            "1686.0093896713613"
+          ]
+        }
+      ]
+    }
+  }
+}

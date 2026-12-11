@@ -42,6 +42,18 @@ Ha nincs 5xx vagy technikai hiba, a megfelelő sorozat nem létezik, és az oszt
 - **Az `increase` extrapolál:** a mintavételi pontokból az ablak széleire becsül, ezért a darabszámok nem egészek és kissé eltérhetnek a kliens számaitól. Egy 135 mp-es helyi próbán 180 feltöltésből 182,25 lett. Az arányokra (SLI) ez alig hat; a kliens saját számai (`summary.json`) ellenőrzésként mellettük szerepelnek.
 - **Ellenőrzés:** a `scripts/check-monitoring.sh` futtatja a `promtool check config`-ot, a `test rules`-t és a dashboard-lekérdezések ellenőrzését. A CI-ban a `test` job egy lépése.
 
+## Mérési eredmény (M5/d2, 2026-12-11)
+A dev környezeten, 2144 s-os ablakban (21:04:29Z – 21:40:13Z), 2100 feltöltéssel (1/s, kb. 20% hibás):
+
+| SLO | SLI | Cél | Hibakeret-felhasználás |
+|---|---|---|---|
+| (a) nem 5xx | 1,0 (0 darab 5xx / 2108,77 kérés) | 99% | 0% |
+| (b) 30 mp-en belül done | 1,0 (1686,01 / 1686,01) | 95% | 0% |
+
+- Mindkét SLO teljesült. A done jobok p95 befejezési ideje 0,97 s, a legnagyobb sorhossz 2.
+- A mérés a (b) SLO határát nem kereste; ahhoz emelt ütemű futás kellene.
+- Részletek és nyers kimenet: [m5-observability.md, 3. rész](../evidence/m5-observability.md).
+
 ## Következmények
 - Ha egy SLO a mérésen nem teljesül, a célt nem módosítjuk: a bizonyíték leírja, és javítást javasol.
 - Riasztás (burn-rate alert) nincs: Alertmanager nélkül nincs hová küldeni. A keretfelhasználás a dashboardon látszik.

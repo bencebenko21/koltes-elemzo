@@ -1,0 +1,19 @@
+{
+  "query": "(1 - (sum(increase(koltes_job_completion_seconds_bucket{env=\"dev\",outcome=\"done\",le=\"30.0\"}[2144s])) or vector(0)) / ((sum(increase(koltes_job_completion_seconds_count{env=\"dev\",outcome=\"done\"}[2144s])) or vector(0)) + (sum(increase(koltes_jobs_failed_total{env=\"dev\"}[2144s])) or vector(0)))) / (1 - 0.95)",
+  "time": 1797025213.7766805,
+  "response": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [
+        {
+          "metric": {},
+          "value": [
+            1797025213.777,
+            "0"
+          ]
+        }
+      ]
+    }
+  }
+}

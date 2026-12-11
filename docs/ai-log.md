@@ -962,3 +962,41 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: M5/d2 (terhelésteszt a deven, SLO-mérés)
+
+**Kérés**
+- A d1 léptetése után:
+  - az Argo szinkronja, a Prometheus újraindulása, a rule-ok a `/api/v1/rules`-on, a `koltes-monitoring` állapota;
+  - a dev DB mérete;
+  - a 35 perces terhelés a háttérben, közben semmi más a deven;
+  - utána a DB újra, a `request_id` → `job_id` naplóminta Python-egysorossal, az evidence 3–4. része és a 0013 lezárása.
+- Ha egy SLO nem teljesül, a cél nem változik. Commit az `m5` ágra.
+
+**Eredmény**
+- A main `ci` `48874322177` zöld; bot-commit `029d92c deploy(dev): sha-a7e1687`.
+- 21:03:56Z: mindhárom Application `Synced Healthy` az `029d92c`-n; a Prometheus és a Grafana 21:03:06Z-kor újraindult.
+  - A felhasználó közben kétszer is rákérdezett a szinkronra. Az ok: az Argo Applicationönként kb. 3 percenként kérdezi le a Gitet, webhook nincs. A dev 21:01:27-kor, a monitoring és a prod 21:03 körül váltott; hiba nem volt.
+- `/api/v1/rules` (21:04:13Z): 8 rule `ok`. A terhelés előtt a ráták 0-t, az SLI-k `NaN`-t adtak (nem volt forgalom); 21:39:00Z-kor mind számot adott, az SLI-k 1-et.
+- Dev DB: 7998 kB előtte → 77 MB utána (`transactions` 441 215 sor, 58 MB; `uploads` 2112, 11 MB).
+- Terhelés: 21:04:29Z – 21:39:28Z, ablak 2144 s.
+  - Kliens: 2100 feltöltés, mind 202; 1684 `done`, 416 `failed`, 0 eltérés a szándéktól.
+  - Prometheus: (a) SLI 1,0, (b) SLI 1,0, mindkét keretfelhasználás 0; done p95 0,97 s; legnagyobb sorhossz 2; technikai hiba és újrapróbálás 0.
+  - **Mindkét SLO teljesült.**
+- Naplóminta: `X-Request-ID: m5-naplominta-1` → `job_id` `d3891c8b-…`. Az API-sor mindkettőt tartalmazza, a worker két sora (`felvéve`, `done, 2 tétel`) ugyanazt a `job_id`-t.
+- Evidence 3–4. rész, a nyers lekérdezések a `docs/evidence/m5-loadtest/` alatt (18 JSON, 76K). A 0013 „Mérési eredmény” résszel lezárva.
+
+**Hibák**
+- A rule-ok értékének „kb. 5 perc múlva” ígért köztes ellenőrzése nem a futás közben történt, hanem utólag, a 21:39:00Z-s időpontra lekérdezve.
+- A futás neve (`lt-rdkoo3`) a rögzített véletlenszám-mag miatt megegyezik a helyi próbáéval, így a `X-Request-ID`-k is. Más környezet, a mérést nem érinti.
+- A Prometheus port-forwardja induláskor egyszer újraindult (21:04:27Z); a futás alatt nem.
+
+**Ellenőrzés**
+- `scripts/loadtest.sh docs/evidence/m5-loadtest`, a háttérben; exit 0; a log a 300-as lépésekkel és az összesítővel.
+- `kubectl exec db-0 -- psql …` előtte és utána; a darabszámok egyeznek a kliensével (`uploads` +2100; `done` +1684; `failed` +416).
+- A Prometheus HTTP API: `/api/v1/rules`, `/api/v1/query` (`time=21:39:00Z`), `query_range` a `min_over_time`-ra.
+- A naplóminta: `kubectl logs` és Python-szűrés (az evidence 4. részében, nyersen).
+- Nem ellenőriztem: a képernyőmentést (a felhasználó adja hozzá); a (b) SLO határát emelt ütemen.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

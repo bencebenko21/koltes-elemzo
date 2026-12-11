@@ -1,0 +1,19 @@
+{
+  "query": "sum(increase(koltes_http_requests_total{env=\"dev\",route!~\"/metrics|/health/.*\"}[2144s]))",
+  "time": 1797025213.7766805,
+  "response": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [
+        {
+          "metric": {},
+          "value": [
+            1797025213.777,
+            "2108.769953051643"
+          ]
+        }
+      ]
+    }
+  }
+}

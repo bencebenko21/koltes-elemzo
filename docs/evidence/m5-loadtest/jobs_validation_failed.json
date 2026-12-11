@@ -1,0 +1,19 @@
+{
+  "query": "sum(increase(koltes_jobs_processed_total{env=\"dev\",outcome=\"validation_failed\"}[2144s])) or vector(0)",
+  "time": 1797025213.7766805,
+  "response": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [
+        {
+          "metric": {},
+          "value": [
+            1797025213.777,
+            "415.7145539906103"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "run": "lt-rdkoo3",
+  "env": "dev",
+  "start": "2026-12-11T21:04:29.770571+00:00",
+  "end_load": "2026-12-11T21:39:28.776680+00:00",
+  "end_window": "2026-12-11T21:40:13.776680+00:00",
+  "window": "2144s",
+  "rate_per_s": 1.0,
+  "uploads_sent": 2100,
+  "max_schedule_lag_s": 0.0,
+  "http_codes": {
+    "202": 2100
+  },
+  "final_states": {
+    "done": 1684,
+    "failed": 416
+  },
+  "valid_invalid_mismatch": 0,
+  "prometheus": {
+    "sli_a_availability": 1.0,
+    "error_budget_a": 0.0,
+    "sli_b_done_within_30s": 1.0,
+    "error_budget_b": 0.0,
+    "requests_total": 2108.769953051643,
+    "requests_5xx": 0.0,
+    "jobs_done_within_30s": 1686.0093896713613,
+    "jobs_done": 1686.0093896713613,
+    "jobs_validation_failed": 415.7145539906103,
+    "jobs_failed_technical": 0.0,
+    "jobs_retried": 0.0,
+    "http_p95_seconds": 0.014835168172062452,
+    "job_completion_done_p95_seconds": 0.9708663819402074,
+    "job_duration_p95_seconds": 0.048309790550414025,
+    "queued_max": 2.0,
+    "targets_up_min": 1.0
+  }
+}

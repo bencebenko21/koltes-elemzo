@@ -1,0 +1,42 @@
+{
+  "query": "sum by (route, status) (increase(koltes_http_requests_total{env=\"dev\",route!~\"/metrics|/health/.*\"}[2144s]))",
+  "time": 1797025213.7766805,
+  "response": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [
+        {
+          "metric": {
+            "route": "/",
+            "status": "200"
+          },
+          "value": [
+            1797025213.777,
+            "1.0065727699530516"
+          ]
+        },
+        {
+          "metric": {
+            "route": "unmatched",
+            "status": "404"
+          },
+          "value": [
+            1797025213.777,
+            "0"
+          ]
+        },
+        {
+          "metric": {
+            "route": "/api/uploads",
+            "status": "202"
+          },
+          "value": [
+            1797025213.777,
+            "2107.76338028169"
+          ]
+        }
+      ]
+    }
+  }
+}
