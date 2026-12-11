@@ -679,3 +679,51 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: M5/a (alkalmazás-instrumentáció: JSON-napló, metrikák)
+
+**Kérés**
+- Az M5 terve; jóváhagyás után az m5/a auto módban, csak erre a szeletre.
+- A tervhez öt kiegészítés:
+  1. a nem illeszkedő útvonal fix `route` címkét kap, teszttel;
+  2. a Prometheus és a Grafana podja `fsGroup`-ot kap (m5/b, m5/c);
+  3. ellenőrizni, hogy az API egy uvicorn-folyamat-e;
+  4. a külső image-ek Trivy-vizsgálata külön, nem blokkoló job, az okát az ADR írja le (m5/b);
+  5. az evidence-ben egy `kubectl logs | jq` minta a `request_id` és a `job_id` összekötésére (m5/d).
+
+**Eredmény**
+- Új függőség: `prometheus-client` 0.26.0 (PyPI: 2026-07-24, nincs kötelező függősége).
+- `src/koltes/logs.py`: JSON formatter (`ts`, `level`, `logger`, `msg`, `request_id`, `job_id`). Kivételnél csak az `exc_type`. `setup_logging()`; a uvicorn sorai is JSON-ok.
+- API:
+  - middleware: `X-Request-ID` (`[A-Za-z0-9-]{1,64}`, egyébként új UUID), JSON hozzáférési sor, `koltes_http_requests_total{method,route,status}`, `koltes_http_request_duration_seconds`;
+  - `/metrics`; a feltöltésnél egy `request_id` + `job_id` sor;
+  - indítás: `python -m koltes.api` (Dockerfile CMD, `API_HOST=0.0.0.0` az image-ben; helyben alapból `127.0.0.1`). README és CLAUDE.md futtatási parancsa ehhez igazítva.
+- Worker: metrikák a 9100-as porton (`processed{outcome}`, `failed`, `retried`, `job_duration`, `job_completion{outcome}` az adatbázis órájával, `queued` gauge 5 mp-enként). A ciklus egy köre `tick()` lett, hogy tesztelhető legyen.
+- `jobs.age_seconds`, `jobs.queued_count`; Compose: a worker `127.0.0.1:9100` portja.
+- (3) Az API egy folyamat: az image CMD-je `--workers` nélkül indult, a Deployment `replicas: 1`. Multiprocess-mód nem kell; a 0011 leírja, mikor kellene.
+- Tesztek: `tests/test_logs.py` (5), `tests/test_metrics.py` (6, ebből 2 integrációs), `tests/test_log_privacy.py` (3, integrációs: CSV- és jelszójelölő, kérés–job összekötés).
+- ADR: `docs/decisions/0011-metrikak-es-json-naplo.md`.
+
+**Hibák**
+- A route-sablont először a `app.router.routes` bejárásával kerestem. A FastAPI 0.166 az `include_router`-rel egy belső `_IncludedRouter` objektumot tesz a listába, amelynek nincs `path` mezője: a feltöltési útvonal így `unmatched` címkét kapott volna. Ezt az első teszt kivételrész-takarítása buktatta ki (`AttributeError`). Javítás: a middleware a kiszolgálás után a router által beírt `scope["route"]`-ot olvassa. A `POST /api/uploads` sablon-címkéje külön teszt lett.
+- A meglévő `test_worker.py` naplótesztjei a `job <id>: …` üzenetszöveget keresik. A tesztek változatlanok maradtak, az üzenetek tartják az előtagot, a `job_id` emellett külön mező.
+- A tesztkliens nem küld nem ASCII fejlécet; a hibás `X-Request-ID` teszt bájtként küldi.
+- Az első mutációs próba (a kivétel szövege a típus helyett) nem a jelölőn bukott, hanem a `"ValueError" in out` soron; a második próbával (típus + szöveg) igazoltam, hogy a jelölőn bukik.
+- A `jq` nincs telepítve; a naplósorokat Pythonnal ellenőriztem. Az m5/d `kubectl logs | jq` mintájához telepíteni kell.
+
+**Ellenőrzés**
+- `uv run --env-file .env pytest -q`: 158 passed (korábban 144).
+- `uv run ruff check . && uv run ruff format --check .`: rendben.
+- `.tools/bin/gitleaks git --redact .`: no leaks found. (A `gitleaks dir` a gitignore-olt `.env`-ben jelez, az nincs a Gitben.)
+- Mutációs próba: ha a worker a kivétel szövegét is naplózza, a `test_csv_content_never_logged` elbukik a CSV-jelölőn; visszaállítás után zöld.
+- Compose (`docker compose build && docker compose up -d --wait`):
+  - `uv run pytest e2e`: 3 passed.
+  - `curl localhost:8000/metrics`: sablonos címkék (`/api/uploads/{upload_id}`, `/api/uploads/{upload_id}/report`), `route="unmatched"` a `/nincs`-re.
+  - `curl localhost:9100/metrics`: `processed{done}` 4, `{validation_failed}` 1, `job_completion_seconds_bucket{le="30.0",outcome="done"}` 4, `koltes_jobs_queued` 0.
+  - `docker compose logs api`: 46 sor, mind JSON; `worker`: 11 sor, mind JSON.
+  - `X-Request-ID: m5a-kezi-1` feltöltés: az API-sorban `request_id` `m5a-kezi-1` és `job_id` `6926b995-…`; a worker két sora (`felvéve`, `done, 1 tétel`) ugyanezzel a `job_id`-vel.
+  - `docker compose stop worker`: 0,4 mp, exit 0, „SIGTERM: leállás …”, „worker leállt” (a metrika-szerver szála nem tartja vissza).
+- Nem ellenőriztem: a Kubernetesben futást (a 9100-as port és Service az m5/b-ben jön), a CI-futást (push előtt).
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

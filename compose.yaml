@@ -70,6 +70,9 @@ services:
   worker:
     <<: *app
     command: ["python", "-m", "koltes.worker"]
+    # metrikák (SPEC 9.9), helyi ellenőrzéshez: curl localhost:9100/metrics
+    ports:
+      - "127.0.0.1:9100:9100"
     depends_on:
       migrate:
         condition: service_completed_successfully

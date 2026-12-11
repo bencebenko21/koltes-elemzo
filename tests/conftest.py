@@ -73,3 +73,23 @@ def db(engine: Engine):
 def session(db) -> Session:
     with db() as s:
         yield s
+
+
+@pytest.fixture
+def json_logs():
+    """A teljes naplókimenet JSON-formában, DEBUG szinttől (ahogy az éles kimenetre kerülne)."""
+    import io
+    import logging
+
+    from koltes.logs import JsonFormatter
+
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter())
+    root = logging.getLogger()
+    old_level = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.DEBUG)
+    yield stream
+    root.removeHandler(handler)
+    root.setLevel(old_level)

@@ -172,3 +172,18 @@ def retry_or_fail(session: Session, upload_id: uuid.UUID, attempt: int) -> str |
         return "failed" if _finish(session, upload_id, attempt, **_TOO_MANY) else None
     ok = _finish(session, upload_id, attempt, status="queued", started_at=None)
     return "queued" if ok else None
+
+
+def age_seconds(session: Session, upload_id: uuid.UUID) -> float:
+    """A feltöltés óta eltelt idő másodpercben, az adatbázis órája szerint (a (b) SLO alapja)."""
+    age = session.execute(
+        select(func.extract("epoch", func.clock_timestamp() - Upload.created_at)).where(
+            Upload.id == upload_id
+        )
+    ).scalar_one()
+    return float(age)
+
+
+def queued_count(session: Session) -> int:
+    """A sorban álló (`queued`) jobok száma."""
+    return session.scalar(select(func.count()).where(Upload.status == "queued")) or 0

@@ -34,9 +34,11 @@ uv run ruff format --check .   # formázás ellenőrzése
 Az API és a worker külön folyamat; mindkettő a `.env` szerinti adatbázist használja (előtte: `docker compose up -d db`).
 ```bash
 uv run --env-file .env alembic upgrade head                 # séma
-uv run --env-file .env uvicorn koltes.api:app --reload      # API: http://localhost:8000/
+uv run --env-file .env python -m koltes.api                 # API: http://localhost:8000/ (JSON-napló)
 uv run --env-file .env python -m koltes.worker              # worker (másik terminálban; Ctrl+C: leáll)
 ```
+- Fejlesztéshez újratöltéssel: `uv run --env-file .env uvicorn koltes.api:app --reload` (a uvicorn saját, nem JSON naplójával).
+- Metrikák: `curl localhost:8000/metrics` (API) és `curl localhost:9100/metrics` (worker). A naplósorok JSON-ok; a mezők és a metrikák leírása: `docs/decisions/0011`.
 Kipróbálás (az oldal a `/` címen egy feltöltő űrlap is):
 ```bash
 curl -F file=@adat.csv localhost:8000/api/uploads           # 202 {"id": "...", "status": "queued"}

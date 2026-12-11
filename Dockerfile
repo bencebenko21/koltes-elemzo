@@ -22,10 +22,12 @@ COPY rules ./rules
 # adatbázis-migrációk (SPEC 9.6); a Kubernetes init container futtatja: alembic upgrade head
 COPY alembic.ini ./
 COPY migrations ./migrations
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 API_HOST=0.0.0.0
 USER 10001
 EXPOSE 8000
-CMD ["uvicorn", "koltes.api:app", "--host", "0.0.0.0", "--port", "8000"]
+# egyetlen uvicorn-folyamat JSON-naplóval; a metrikák miatt ne legyen több worker-folyamat
+# (docs/decisions/0011)
+CMD ["python", "-m", "koltes.api"]
 
 # a futó commit azonosítója (a CI adja: --build-arg GIT_SHA=<sha>);
 # a fájl végén, hogy a változó érték csak az utolsó réteget érvénytelenítse

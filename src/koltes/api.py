@@ -1,21 +1,31 @@
-"""HTTP API (SPEC 4, 9.3, 9.5)."""
+"""HTTP API (SPEC 4, 9.3, 9.5) és metrikái (SPEC 9.9).
 
+Futtatás: `python -m koltes.api` (JSON-naplóval, lásd `main`). Egyetlen uvicorn-folyamat: a
+metrikák a folyamat memóriájában vannak, ezért több worker-folyamathoz a prometheus-client
+multiprocess-módja kellene (docs/decisions/0011).
+"""
+
+import logging
 import os
 import re
+import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.routing import APIRoute
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.types import Scope
 
 from koltes import jobs
 from koltes.db import make_engine, make_sessionmaker
+from koltes.logs import request_id_var, setup_logging
 from koltes.models import Transaction, Upload
 from koltes.report import monthly_summary
 
@@ -23,6 +33,21 @@ MAX_UPLOAD_BYTES = 1_048_576  # 1 MiB (SPEC 9.1)
 # a Content-Length a teljes multipart törzs: a fájl mellett határolók és részfejlécek is vannak
 MULTIPART_OVERHEAD = 16_384
 UPLOADS_PATH = "/api/uploads"
+
+log = logging.getLogger("koltes.api")
+access_log = logging.getLogger("koltes.access")
+
+# a `route` címke az útvonal sablonja (pl. /api/uploads/{upload_id}), hogy a feltöltés-azonosítók
+# ne szaporítsák a címkéket; a nem illeszkedő útvonal fix értéket kap
+UNMATCHED = "unmatched"
+HTTP_REQUESTS = Counter(
+    "koltes_http_requests_total", "HTTP-kérések száma", ["method", "route", "status"]
+)
+HTTP_DURATION = Histogram(
+    "koltes_http_request_duration_seconds", "HTTP-kérések kiszolgálási ideje", ["method", "route"]
+)
+# a bejövő X-Request-ID csak ilyen formában fogadható el, egyébként újat generálunk
+_REQUEST_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 
 @asynccontextmanager
@@ -36,6 +61,53 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="CSV költéselemző", lifespan=lifespan)
+
+
+def route_template(scope: Scope) -> str:
+    """Az illeszkedő útvonal sablonja a kiszolgálás után.
+
+    A router a `scope["route"]`-ba írja az illeszkedő útvonalat, rossz metódusnál (405) is;
+    ha semmi nem illeszkedett, nincs ilyen kulcs.
+    """
+    return getattr(scope.get("route"), "path", None) or UNMATCHED
+
+
+@app.middleware("http")
+async def observe(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Kérés-azonosító, metrikák és egy JSON hozzáférési sor minden kérésről."""
+    incoming = request.headers.get("x-request-id", "")
+    request_id = incoming if _REQUEST_ID.fullmatch(incoming) else str(uuid.uuid4())
+    token = request_id_var.set(request_id)
+    method = request.method
+    start = time.perf_counter()
+    status = 500  # kezeletlen kivételnél ez marad
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        response.headers["X-Request-ID"] = request_id
+        return response
+    finally:
+        elapsed = time.perf_counter() - start
+        route = route_template(request.scope)
+        HTTP_REQUESTS.labels(method, route, str(status)).inc()
+        HTTP_DURATION.labels(method, route).observe(elapsed)
+        access_log.info(
+            "%s %s %d",
+            method,
+            route,
+            status,
+            extra={
+                "fields": {
+                    "method": method,
+                    "route": route,
+                    "status": status,
+                    "duration_ms": round(elapsed * 1000, 1),
+                }
+            },
+        )
+        request_id_var.reset(token)
 
 
 def _sessions(request: Request) -> sessionmaker[Session]:
@@ -126,6 +198,8 @@ def create_upload(
     with _sessions(request).begin() as session:
         upload, outcome = jobs.submit(session, content)
         body = {"id": str(upload.id), "status": upload.status}
+    # a kérés és a job összekötése: ebben a sorban a request_id és a job_id is szerepel
+    log.info("feltöltés: %s", outcome.value, extra={"job_id": body["id"]})
     code = 200 if outcome is jobs.Outcome.EXISTING else 202
     return JSONResponse(body, status_code=code)
 
@@ -195,3 +269,22 @@ def ready(request: Request) -> JSONResponse:
     except SQLAlchemyError:
         return JSONResponse({"status": "unavailable"}, status_code=503)
     return JSONResponse({"status": "ok"})
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics() -> Response:
+    """Prometheus-metrikák (SPEC 9.9)."""
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+def main() -> None:
+    """Indítás JSON-naplóval. A cím az `API_HOST` változóból (alapból csak helyi)."""
+    import uvicorn
+
+    setup_logging()
+    host = os.environ.get("API_HOST", "127.0.0.1")
+    uvicorn.run(app, host=host, port=8000, log_config=None, access_log=False)
+
+
+if __name__ == "__main__":
+    main()
