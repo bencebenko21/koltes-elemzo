@@ -1027,3 +1027,47 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: M5/e2 (`v0.3.0` kiadás, prod-ellenőrzés, az M5 lezárása)
+
+**Kérés**
+- A tag után a prod-ellenőrzések a terv szerint:
+  - Argo, image-digest, `/health/live` és `/health/ready`;
+  - Prometheus targets, Grafana `env=prod`;
+  - prod E2E, a korábbi jelölő feltöltés;
+  - JSON-napló, egyetlen, nyilvánvalóan fiktív teszt-feltöltés (engedélyezve, az evidence-ben jelölve).
+- Az evidence 5. része, a README és a 0012 frissítése, az M5 lezárása.
+
+**Eredmény**
+- **Kiadás:**
+  - Main CI `48884801111` zöld (az `external-images` is), bot-commit `16f22c0 deploy(dev): sha-3934538`.
+  - A felhasználó a `v0.3.0`-t a `3934538`-ra tette.
+  - Tag-futás `48886824573` zöld. A Trivy 0 CRITICAL-t talált, a `v0.3.0` = `sha-3934538…` = `sha256:7e87bdb6…`. Bot-commit `aeac6f8 deploy(prod): v0.3.0`.
+- **Prod:**
+  - A podok 22:17:08Z-kor indultak, a futó image-digest egyezik.
+  - A `/health/live` commitja `3934538…`.
+  - Mind az öt Prometheus-target `up`. A prod 22:17:15Z és 22:17:30Z között lett `up`, ezzel a 0012-ben jelzett `down` időszak lezárult.
+  - A prod SLO-szabályok értéke 1, a hibakeret-felhasználás 0.
+- **Korábbi adat:** az M4-es jelölő (`ecda1754-…`) `done`, a riport mezőnként egyezik az M4 értékeivel.
+- **Szándékos teszt-feltöltés:** `d1c2e858-bc9a-4301-aa65-a82e44538b7b`, `X-Request-ID: m5-prod-tesztfeltoltes-1`, `done`. Az API és a worker naplója a `job_id`-n keresztül összeköthető.
+- **Grafana `env=prod`:** a `ds/query` 200-at ad, valós adattal. Ezzel teljesül az M5 „Kész, ha” feltétele.
+- **Dokumentáció:** README állapot „M5 kész”, a prod-célok sora frissítve, a 0012 down-megjegyzése lezárva.
+
+**Hibák**
+- Az evidence első változatában két pontatlan mondatot írtam, ezeket a commit előtt javítottam:
+  - **A 409-es hívás forrása:** először duplikált feltöltésnek írtam. Az `e2e/test_flows.py` szerint valójában a hibás feltöltés riportjának lekérése.
+  - **A 409 0-s értéke:** először kerekítéssel magyaráztam. Valójában az új idősor kezdő értékét a `rate` nem látja.
+- **A Grafana-ellenőrző scratch-script:** a `panels[1]` az SLO-sor óta nem a 2-es id-jű panel. Id szerint keresésre írtam át; a 2. pont mérése (M5/c) még az SLO-sor előtt készült, akkor helyes volt.
+- **Az M4-es riport bájtra egyezése:** nem ellenőriztem, mert a korábbi bájtsorozat nincs elmentve. Csak mezőnként hasonlítottam.
+
+**Ellenőrzés**
+- `gh run view` a két futásra; `kubectl get applications` és pods.
+- `curl` a prod API-ra (port-forward).
+- A Prometheus `/api/v1/targets`, `query_range` és `query` végpontja.
+- `E2E_BASE_URL=http://localhost:18011 uv run pytest e2e -q`: 3 passed.
+- A prod napló Python-egysorossal: api 73 sor, worker 11 sor, mind JSON, CSV-szöveg nincs benne.
+- A Grafana-kimenetben Python-ellenőrzés szerint nincs benne a jelszó (`False`).
+- A port-forwardjaimat a végén leállítottam.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

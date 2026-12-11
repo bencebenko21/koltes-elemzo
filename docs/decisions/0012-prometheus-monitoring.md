@@ -37,6 +37,8 @@ A prod overlay a main `deploy/base`-ét használja (0010), ezért a main-re lép
 
 A prod `api` és `worker` célja a `v0.3.0`-ig `down` állapotban lesz. A `v0.1.0`-ban nincs `/metrics` (404), és a 9100-as porton nem figyel semmi. Ez a 0010-ben választott felépítés következménye.
 
+**Lezárva (2026-12-11):** a `v0.3.0` prod podjai 22:17:08Z-kor indultak. Mindkét prod célpont utoljára 22:17:15Z-kor volt `down`, először 22:17:30Z-kor `up` (15 mp-es felbontás; [M5 bizonyíték](../evidence/m5-observability.md), 5. rész).
+
 ### Külső image-ek Trivy-vizsgálata külön, nem blokkoló jobban
 - A `scripts/scan-external-images.sh` a `deploy/` alatti összes digestre rögzített image-et vizsgálja: `CRITICAL`, `--ignore-unfixed`, `--image-src remote`. Ezek most a Postgres és a Prometheus, az M5/c-től a Grafana is. A CI-ban a `ci.yml` `external-images` jobja futtatja, push-ra és PR-re; tagre nem, mert a kiadás nem változtat a deploy/ image-ein.
 - **Miért nem blokkol:** egyetlen job sem függ tőle, ezért a `test → e2e → image → deploy-dev` lánc nélküle is lefut.

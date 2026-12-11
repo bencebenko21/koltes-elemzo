@@ -289,3 +289,123 @@ $ kubectl --context kind-koltes -n dev logs deploy/worker | python3 -c 'import j
 {"ts": "2026-12-11T21:40:57.572+00:00", "level": "INFO", "logger": "koltes.worker", "msg": "job d3891c8b-85db-4142-8645-d51f93441c5c: felvéve (1. próbálkozás)", "request_id": null, "job_id": "d3891c8b-85db-4142-8645-d51f93441c5c"}
 {"ts": "2026-12-11T21:40:57.576+00:00", "level": "INFO", "logger": "koltes.worker", "msg": "job d3891c8b-85db-4142-8645-d51f93441c5c: done, 2 tétel", "request_id": null, "job_id": "d3891c8b-85db-4142-8645-d51f93441c5c"}
 ```
+
+## 5. `v0.3.0` kiadás és prod-ellenőrzés (M5/e2), 2026-12-11
+- **Előzmény:** a `3934538` (M5/e1) a main-re került.
+  - A main `ci` futás (`48884801111`) zöld: `test`, `e2e`, `image`, `deploy-dev`, `external-images`.
+  - Bot-commit: `16f22c0 deploy(dev): sha-3934538`.
+  - 22:07:44Z-kor mindhárom Application `Synced Healthy` a `16f22c0`-n. A dev `api` és `worker` image-e `sha-3934538ee20030916c630d6c8ffec266e21ff041`. A Grafana 22:03:23Z-kor újraindult az új dashboard-ConfigMap miatt.
+- **Tag:** `v0.3.0` → `3934538ee20030916c630d6c8ffec266e21ff041`. A felhasználó tette fel és pusholta.
+- **`ci` tag-futás (`48886824573`), zöld:** `test`, `release`, `deploy-prod`; a többi job tagre kihagyva.
+  - A `release` Trivy-újravizsgálata (`CRITICAL`, `--ignore-unfixed`): 0.
+  - A promóció kimenete:
+    ```
+    OK   ghcr.io/bencebenko21/koltes-elemzo:v0.3.0 = ghcr.io/bencebenko21/koltes-elemzo:sha-3934538ee20030916c630d6c8ffec266e21ff041 = sha256:7e87bdb61bf1d20b5117c809b2496706421c218f1d16ff2edf030162e400ca1c
+    ```
+  - Bot-commit: `aeac6f8 deploy(prod): v0.3.0`.
+- **Argo CD (22:17:50Z):**
+  ```
+  koltes-dev          Synced   Healthy   aeac6f84d13e4a06f02664668a05610dfe76e1d9
+  koltes-monitoring   Synced   Healthy   aeac6f84d13e4a06f02664668a05610dfe76e1d9
+  koltes-prod         Synced   Healthy   aeac6f84d13e4a06f02664668a05610dfe76e1d9
+  ```
+  A prod podjai 22:17:08Z-kor indultak, a futó image-azonosítójuk megegyezik a promóció digestjével; a `db-0` nem indult újra:
+  ```
+  NAME                    START                  IMAGEID
+  api-76b64557b6-cjp9p    2026-12-11T22:17:08Z   ghcr.io/bencebenko21/koltes-elemzo@sha256:7e87bdb61bf1d20b5117c809b2496706421c218f1d16ff2edf030162e400ca1c
+  db-0                    2026-12-10T19:36:44Z   docker.io/library/postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+  worker-74f9cb48-z9lbj   2026-12-11T22:17:08Z   ghcr.io/bencebenko21/koltes-elemzo@sha256:7e87bdb61bf1d20b5117c809b2496706421c218f1d16ff2edf030162e400ca1c
+  ```
+
+### Prod API (`kubectl -n prod port-forward svc/api 18011:80`), 22:18:10Z
+```
+$ curl -s localhost:18011/health/live
+{"status":"ok","commit":"3934538ee20030916c630d6c8ffec266e21ff041"}
+$ curl -s localhost:18011/health/ready
+{"status":"ok"}
+```
+
+### Prometheus targets (`svc/prometheus 19090:9090`), 22:18:15Z
+```
+api prod http://api.prod.svc.cluster.local:80/metrics up 2026-12-11T22:18:10.813415774Z ''
+api dev http://api.dev.svc.cluster.local:80/metrics up 2026-12-11T22:18:05.715271696Z ''
+prometheus monitoring http://localhost:9090/metrics up 2026-12-11T22:18:15.221971133Z ''
+worker dev http://worker-metrics.dev.svc.cluster.local:9100/metrics up 2026-12-11T22:18:11.186588616Z ''
+worker prod http://worker-metrics.prod.svc.cluster.local:9100/metrics up 2026-12-11T22:18:11.394754754Z ''
+```
+- **Mikor lett `up` a prod:** az `up{env="prod"}` 15 mp-es lépésű `query_range` lekérdezése szerint mindkét prod target utoljára 22:17:15Z-kor volt `0`, először 22:17:30Z-kor `1`. A 0012-ben jelzett `down` időszak tehát a prod podok indulásával ért véget.
+- **Prod SLO-szabályok, 22:23Z** (`{__name__=~"koltes:.*",env="prod"}`):
+  ```
+  koltes:error_budget_burn_availability:rate5m 0
+  koltes:error_budget_burn_jobs_30s:rate5m 0
+  koltes:http_requests:rate5m 0.010558555555555555
+  koltes:http_requests_5xx:rate5m 0
+  koltes:jobs_done_within_30s:rate5m 0.013660818713450294
+  koltes:jobs_slo_total:rate5m 0.013660818713450294
+  koltes:sli_availability:ratio_rate5m 1
+  koltes:sli_jobs_30s:ratio_rate5m 1
+  ```
+
+### Korábbi adat és prod E2E, 22:18:19Z
+Az M4-ben feltöltött jelölő a `v0.3.0` alatt is megvan, és a riport tartalma ugyanaz, mint az M4-ben:
+```
+$ curl -s localhost:18011/api/uploads/ecda1754-d4c7-449d-be84-cb4ebc25837f
+{"id":"ecda1754-d4c7-449d-be84-cb4ebc25837f","status":"done","attempts":1,"rules_version":1,"created_at":"2026-12-10T20:00:48.971167+00:00","errors":[]}
+$ curl -s localhost:18011/api/uploads/ecda1754-d4c7-449d-be84-cb4ebc25837f/report
+{"upload_id":"ecda1754-d4c7-449d-be84-cb4ebc25837f","rules_version":1,"currency":"HUF","months":[{"month":"2026-12","income":"250000.00","expense":"4321.00","net":"245679.00","by_category":{"egyéb":"245679.00"}}]}
+$ E2E_BASE_URL=http://localhost:18011 uv run pytest e2e -q
+3 passed in 3.63s
+```
+- A riportot a korábbi bájtsorozattal nem hasonlítottam össze, mert az nincs elmentve. Mezőnként viszont egyezik az [M4 bizonyíték](m4-release-rollback.md) értékeivel: `2026-12`, income `250000.00`, expense `4321.00`, net `245679.00`, `by_category` `{"egyéb": "245679.00"}`.
+
+### Szándékos teszt-feltöltés a prodba, és a napló összekötése, 22:18:31Z
+**Ez szándékos teszt-feltöltés.**
+- A felhasználó az M5/e2-ben egyetlen, nyilvánvalóan fiktív CSV feltöltését engedélyezte a prodba.
+- Valós adatot nem tartalmaz.
+- Célja, hogy a `request_id` → `job_id` összekötés a prod naplójában is látszódjon.
+
+A fájl (`m5-prod-teszt.csv`):
+```
+date,description,amount
+2026-12-11,FIKTIV TESZT - M5 prod-ellenorzes,1000
+2026-12-11,FIKTIV TESZT - M5 prod-ellenorzes,-1
+```
+```
+$ curl -s -H "X-Request-ID: m5-prod-tesztfeltoltes-1" -F file=@m5-prod-teszt.csv localhost:18011/api/uploads
+{"id":"d1c2e858-bc9a-4301-aa65-a82e44538b7b","status":"queued"}
+$ curl -s localhost:18011/api/uploads/d1c2e858-bc9a-4301-aa65-a82e44538b7b
+{"id":"d1c2e858-bc9a-4301-aa65-a82e44538b7b","status":"done","attempts":1,"rules_version":1,"created_at":"2026-12-11T22:18:31.355342+00:00","errors":[]}
+$ curl -s localhost:18011/api/uploads/d1c2e858-bc9a-4301-aa65-a82e44538b7b/report
+{"upload_id":"d1c2e858-bc9a-4301-aa65-a82e44538b7b","rules_version":1,"currency":"HUF","months":[{"month":"2026-12","income":"1000.00","expense":"1.00","net":"999.00","by_category":{"egyéb":"999.00"}}]}
+
+$ kubectl --context kind-koltes -n prod logs deploy/api -c api | python3 -c 'import json,sys; [print(l,end="") for l in sys.stdin if json.loads(l).get("request_id")=="m5-prod-tesztfeltoltes-1"]'
+{"ts": "2026-12-11T22:18:31.359+00:00", "level": "INFO", "logger": "koltes.api", "msg": "feltöltés: created", "request_id": "m5-prod-tesztfeltoltes-1", "job_id": "d1c2e858-bc9a-4301-aa65-a82e44538b7b"}
+{"ts": "2026-12-11T22:18:31.359+00:00", "level": "INFO", "logger": "koltes.access", "msg": "POST /api/uploads 202", "request_id": "m5-prod-tesztfeltoltes-1", "job_id": null, "method": "POST", "route": "/api/uploads", "status": 202, "duration_ms": 5.4}
+
+$ kubectl --context kind-koltes -n prod logs deploy/worker | python3 -c 'import json,sys; [print(l,end="") for l in sys.stdin if json.loads(l).get("job_id")=="d1c2e858-bc9a-4301-aa65-a82e44538b7b"]'
+{"ts": "2026-12-11T22:18:32.302+00:00", "level": "INFO", "logger": "koltes.worker", "msg": "job d1c2e858-bc9a-4301-aa65-a82e44538b7b: felvéve (1. próbálkozás)", "request_id": null, "job_id": "d1c2e858-bc9a-4301-aa65-a82e44538b7b"}
+{"ts": "2026-12-11T22:18:32.306+00:00", "level": "INFO", "logger": "koltes.worker", "msg": "job d1c2e858-bc9a-4301-aa65-a82e44538b7b: done, 2 tétel", "request_id": null, "job_id": "d1c2e858-bc9a-4301-aa65-a82e44538b7b"}
+```
+- A prod teljes napló a teszt-feltöltés után, Python-egysorossal ellenőrizve:
+  - api: 73 sor, mind JSON;
+  - worker: 11 sor, mind JSON;
+  - a CSV szövege (`FIKTIV`, `TESZT`) egyik sorban sem szerepel.
+
+### Grafana `env=prod` mellett (`svc/grafana 13000:3000`), 22:23:04Z
+- Ugyanaz a hívó script, mint a 2. pontban; a `ds/query` itt `$env`=`prod`.
+- A jelszót a hívó folyamat környezeti változóból kapta. Utána egy Python-ellenőrzés szerint a mentett kimenetben nem szerepel (`False`).
+- A `health` (200, 13.3.2), az anonim `search` (401), a `search` és a `datasources` válasza azonos a 2. pontéval; a dashboard `id`-ja más, mert a Grafana az újraindulásakor újra provisionálta.
+
+Nyers `ds/query`:
+```
+### ds/query POST /api/ds/query
+kérés: {"queries": [{"refId": "A", "datasource": {"type": "prometheus", "uid": "prometheus"}, "expr": "sum by (status) (rate(koltes_http_requests_total{env=\"prod\"}[$__rate_interval]))", "range": true, "intervalMs": 60000, "maxDataPoints": 5}], "from": "now-5m", "to": "now"}
+-> 200
+{"results":{"A":{"status":200,"frames":[{"schema":{"refId":"A","meta":{"type":"timeseries-multi","typeVersion":[0,1],"custom":{"calculatedMinStep":60000,"resultType":"matrix"},"executedQueryString":"Expr: sum by (status) (rate(koltes_http_requests_total{env=\"prod\"}[1m15s]))\nStep: 1m0s"},"fields":[{"name":"Time","type":"time","typeInfo":{"frame":"time.Time"},"config":{"interval":60000}},{"name":"Value","type":"number","typeInfo":{"frame":"float64"},"labels":{"status":"200"},"config":{"displayNameFromDS":"{status=\"200\"}"}}]},"data":{"values":[[1797027480000,1797027540000,1797027600000,1797027660000,1797027720000,1797027780000],[0.19046977777777777,0.4537217777777778,0.3666666666666667,0.3666666666666667,0.3666666666666667,0.3666666666666667]]}},{"schema":{"refId":"A","meta":{"type":"timeseries-multi","typeVersion":[0,1],"custom":{"resultType":"matrix"}},"fields":[{"name":"Time","type":"time","typeInfo":{"frame":"time.Time"},"config":{"interval":60000}},{"name":"Value","type":"number","typeInfo":{"frame":"float64"},"labels":{"status":"202"},"config":{"displayNameFromDS":"{status=\"202\"}"}}]},"data":{"values":[[1797027540000,1797027600000,1797027660000,1797027720000,1797027780000],[0.018527555555555554,0,0,0,0]]}},{"schema":{"refId":"A","meta":{"type":"timeseries-multi","typeVersion":[0,1],"custom":{"resultType":"matrix"}},"fields":[{"name":"Time","type":"time","typeInfo":{"frame":"time.Time"},"config":{"interval":60000}},{"name":"Value","type":"number","typeInfo":{"frame":"float64"},"labels":{"status":"409"},"config":{"displayNameFromDS":"{status=\"409\"}"}}]},"data":{"values":[[1797027540000,1797027600000,1797027660000,1797027720000,1797027780000],[0,0,0,0,0]]}}]}}}
+```
+- **Az M5 „Kész, ha” feltétele teljesül:** a dashboard valós adatot mutat, a deven a 2–3. pont szerint, a prodban e lekérdezés szerint.
+  - A prod forgalma az utolsó 5 percben: `status="200"`, kb. 0,37 kérés/s. Ez a probe-ok és a scrape forgalma.
+  - A `202`: a teszt-feltöltés és az E2E feltöltései.
+  - A `409`: az E2E egyetlen 409-es hívása, a hibás feltöltés riportjának lekérése (`e2e/test_flows.py`).
+    - Értéke 0. A `{status="409"}` idősor az első 409-cel jött létre, már 1-es értékkel, és egyetlen 409 volt.
+    - A `rate` csak két minta közti növekményt lát, ezt a kezdő értéket nem.

@@ -3,7 +3,7 @@
 [![ci](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml/badge.svg)](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml)
 
 Banki kivonatszerű CSV feltöltése, validálása, kategorizálása és havi összesítése.
-Követelmények: [SPEC.md](SPEC.md). Állapot: **M4 kész**: dev és prod környezet Gitből, kiadás `v*` taggel, rollback `git revert`-tel, kipróbálva ([M4 bizonyíték](docs/evidence/m4-release-rollback.md), [M3](docs/evidence/m3-security.md), [M2](docs/evidence/m2-kubernetes.md), [M1](docs/evidence/m1-gitops.md)).
+Követelmények: [SPEC.md](SPEC.md). Állapot: **M5 kész**: metrikák, JSON-napló, Prometheus és Grafana Gitből, két SLO mérve, a prodban a `v0.3.0` fut ([M5 bizonyíték](docs/evidence/m5-observability.md), [M4](docs/evidence/m4-release-rollback.md), [M3](docs/evidence/m3-security.md), [M2](docs/evidence/m2-kubernetes.md), [M1](docs/evidence/m1-gitops.md)).
 
 ## Előfeltételek
 - Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/), Docker Compose (a teszt-adatbázishoz), `openssl`
@@ -176,7 +176,7 @@ A `monitoring` namespace-ben egy Prometheus és egy Grafana figyeli a devet és 
 - **SLO-k:** (a) az API-kérések 99%-a nem 5xx; (b) a jobok 95%-a 30 mp-en belül `done`. A dashboard „SLO” sora mutatja az SLI-t a kiválasztott időablakra, a célt és a hibakeret-felhasználást. Definíciók és mérési módszer: [0013](docs/decisions/0013-slo-sli-meres.md). Mérés a deven (2026-12-11, 35 perc, 2100 feltöltés): (a) 1,0 és (b) 1,0, hibakeret-felhasználás 0% ([docs/evidence/m5-observability.md](docs/evidence/m5-observability.md), 3. rész; dashboard-kép: [m5-dashboard.png](docs/evidence/m5-dashboard.png)).
 - **Ellenőrzés:** `scripts/check-monitoring.sh` (Prometheus-konfiguráció, SLO-szabályok tesztjei, dashboard-lekérdezések; Docker kell, a CI is futtatja).
 - **Terhelésteszt** a deven (alapból 35 perc, 1 feltöltés/mp; a végén az SLI-ket erre az ablakra a Prometheusból kérdezi le, a nyers választ elmenti): `scripts/loadtest.sh [kimeneti-könyvtár] [--duration MP] [--rate N]`.
-- **A prod célok** a `v0.3.0` kiadásig `down` állapotban vannak: a `v0.1.0`-ban még nincs metrika ([0012](docs/decisions/0012-prometheus-monitoring.md)).
+- **A prod célok** a `v0.3.0` óta (2026-12-11T22:17:30Z) `up` állapotban vannak; a dashboard `env=prod` mellett is valós adatot mutat ([docs/evidence/m5-observability.md](docs/evidence/m5-observability.md), 5. rész).
 
 ## Hibaelhárítás
 - **A `git push` elutasítva (`rejected … non-fast-forward` / `fetch first`):** közben a CI visszacommitolt a main-re. Javítás: `git pull --rebase`, majd újra `git push`.
