@@ -75,3 +75,20 @@ def test_slo_row_shows_sli_target_and_budget():
     assert "koltes_jobs_failed_total" in sli_b["targets"][0]["expr"]
     assert by_id[15]["targets"][0]["expr"].startswith("koltes:sli_availability:ratio_rate5m")
     assert by_id[16]["targets"][0]["expr"].startswith("koltes:sli_jobs_30s:ratio_rate5m")
+
+
+def test_every_ratio_numerator_defaults_to_zero():
+    """Minden hányados-lekérdezés számlálója kapjon `or vector(0)`-t.
+
+    Ha a számláló sorozata nem létezik (nincs 5xx, nincs technikai hiba), a hányados különben
+    üres („No data”) lenne 0 helyett. A histogram_quantile nem hányados, ott a hiány nem jelent 0-t.
+    """
+    ratios = [
+        (p["title"], t["expr"])
+        for p in panels(load())
+        for t in p["targets"]
+        if " / " in t["expr"] and "histogram_quantile" not in t["expr"]
+    ]
+    assert ratios  # van mit ellenőrizni
+    for title, expr in ratios:
+        assert "or vector(0)" in expr.split(" / ")[0], (title, expr)

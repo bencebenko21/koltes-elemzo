@@ -137,20 +137,46 @@ E2E_BASE_URL=http://localhost:8000 uv run pytest e2e                  # a három
   ```
 - A fürt törlése: `.tools/bin/kind delete cluster --name koltes`.
 
-## Megfigyelhetőség (Prometheus, Grafana)
-A `monitoring` namespace-ben egy Prometheus és egy Grafana figyeli a devet és a prodot (`koltes-monitoring` Application; [0011](docs/decisions/0011-metrikak-es-json-naplo.md), [0012](docs/decisions/0012-prometheus-monitoring.md)).
+## Használat a fürtben (port-forward)
+Ingress nincs (SPEC 9.7): minden szolgáltatás `kubectl port-forward`-dal érhető el, egy-egy külön terminálban. A parancsok a `kubectl --context kind-koltes` előtaggal futnak (`export PATH="$PWD/.tools/bin:$PATH"` után).
+
+| Szolgáltatás | Parancs (`kubectl --context kind-koltes …`) | Helyi cím |
+|---|---|---|
+| dev API | `-n dev port-forward svc/api 8000:80` | http://localhost:8000 |
+| prod API | `-n prod port-forward svc/api 8001:80` | http://localhost:8001 |
+| dev worker-metrikák | `-n dev port-forward svc/worker-metrics 9100:9100` | http://localhost:9100/metrics |
+| Prometheus | `-n monitoring port-forward svc/prometheus 9090:9090` | http://localhost:9090 (célok: `/targets`) |
+| Grafana | `-n monitoring port-forward svc/grafana 3000:3000` | http://localhost:3000, felhasználó: `admin` |
+| Argo CD | `-n argocd port-forward svc/argocd-server 8080:443` | https://localhost:8080, felhasználó: `admin` |
+
+Minta-feltöltés a dev ellen (a dev API port-forwardja mellett), saját kérés-azonosítóval:
 ```bash
-kubectl --context kind-koltes -n monitoring port-forward svc/prometheus 9090:9090   # http://localhost:9090/targets
-kubectl --context kind-koltes -n monitoring port-forward svc/grafana 3000:3000      # http://localhost:3000, felhasználó: admin
+printf 'date,description,amount\n2026-12-01,Fizetés,450000\n2026-12-02,Bolt,-12345.50\n' > minta.csv
+curl -s -H 'X-Request-ID: readme-minta-1' -F file=@minta.csv localhost:8000/api/uploads
+# {"id":"<id>","status":"queued"}   (azonos tartalom újrafeltöltése: 200 a meglévő azonosítóval)
+curl -s localhost:8000/api/uploads/<id>          # status: done (vagy failed, soronkénti hibákkal)
+curl -s localhost:8000/api/uploads/<id>/report   # havi összesítő, csak done állapotban
 ```
-- A Grafana admin-jelszavát a `scripts/grafana-secret.sh` generálja a `grafana-admin` Secretbe (a bootstrap hívja); Gitben nincs, a script nem írja ki. Lekérdezés a saját terminálodba (ne írd fájlba):
+A kérés a naplóban a `request_id`-vel, a feldolgozás a `job_id`-vel követhető (a naplósorok JSON-ok; `jq` nem kell):
+```bash
+kubectl --context kind-koltes -n dev logs deploy/api -c api | python3 -c 'import json,sys; [print(l,end="") for l in sys.stdin if json.loads(l).get("request_id")=="readme-minta-1"]'
+kubectl --context kind-koltes -n dev logs deploy/worker | python3 -c 'import json,sys; [print(l,end="") for l in sys.stdin if json.loads(l).get("job_id")=="<id>"]'
+```
+
+## Megfigyelhetőség (Prometheus, Grafana)
+A `monitoring` namespace-ben egy Prometheus és egy Grafana figyeli a devet és a prodot (`koltes-monitoring` Application; [0011](docs/decisions/0011-metrikak-es-json-naplo.md), [0012](docs/decisions/0012-prometheus-monitoring.md)). Elérés: a fenti táblázat.
+- **Metrikák:** az API a `/metrics`-en (kérésszám `method`, sablonos `route` és `status` szerint; késleltetés-hisztogram), a worker a 9100-as porton (feldolgozott, hibás, újrapróbált jobok; feldolgozási idő; a feltöltéstől a végállapotig eltelt idő; sorhossz). Részletek: [0011](docs/decisions/0011-metrikak-es-json-naplo.md).
+- **Naplók:** JSON-sorok (`ts`, `level`, `logger`, `msg`, `request_id`, `job_id`). CSV-tartalom, kivételszöveg és jelszó nem kerül bele.
+- **Grafana:** a „Költéselemző” dashboard (`$env`: dev vagy prod) és a Prometheus datasource Gitből provisionálva ([deploy/monitoring/dashboards/koltes.json](deploy/monitoring/dashboards/koltes.json)); a felületen nem menthető módosítás, a dashboard a fájl szerkesztésével változik. Anonim hozzáférés és regisztráció nincs.
+- **Grafana-jelszó:** a `scripts/grafana-secret.sh` generálja a `grafana-admin` Secretbe (a bootstrap hívja); Gitben nincs, a script nem írja ki. Lekérdezés a saját terminálodba (ne írd fájlba):
   ```bash
   kubectl --context kind-koltes -n monitoring get secret grafana-admin \
     -o jsonpath='{.data.password}' | base64 -d; echo
   ```
-- Anonim hozzáférés és regisztráció nincs. A datasource és a „Költéselemző” dashboard Gitből provisionálva ([deploy/monitoring/dashboards/koltes.json](deploy/monitoring/dashboards/koltes.json)); a felületen nem menthető módosítás, a dashboard a fájl szerkesztésével változik.
-- SLO-k (az API-kérések 99%-a nem 5xx; a jobok 95%-a 30 mp-en belül kész): a dashboard „SLO” sora, definíciók: [0013](docs/decisions/0013-slo-sli-meres.md). A konfiguráció, a szabályok és a dashboard-lekérdezések ellenőrzése: `scripts/check-monitoring.sh` (Docker kell).
-- Terhelésteszt a deven (35 perc, 1 feltöltés/mp; az SLI-ket a végén a Prometheusból kérdezi le): `scripts/loadtest.sh [kimeneti-könyvtár] [--duration MP] [--rate N]`.
+- **SLO-k:** (a) az API-kérések 99%-a nem 5xx; (b) a jobok 95%-a 30 mp-en belül `done`. A dashboard „SLO” sora mutatja az SLI-t a kiválasztott időablakra, a célt és a hibakeret-felhasználást. Definíciók és mérési módszer: [0013](docs/decisions/0013-slo-sli-meres.md). Mérés a deven (2026-12-11, 35 perc, 2100 feltöltés): (a) 1,0 és (b) 1,0, hibakeret-felhasználás 0% ([docs/evidence/m5-observability.md](docs/evidence/m5-observability.md), 3. rész; dashboard-kép: [m5-dashboard.png](docs/evidence/m5-dashboard.png)).
+- **Ellenőrzés:** `scripts/check-monitoring.sh` (Prometheus-konfiguráció, SLO-szabályok tesztjei, dashboard-lekérdezések; Docker kell, a CI is futtatja).
+- **Terhelésteszt** a deven (alapból 35 perc, 1 feltöltés/mp; a végén az SLI-ket erre az ablakra a Prometheusból kérdezi le, a nyers választ elmenti): `scripts/loadtest.sh [kimeneti-könyvtár] [--duration MP] [--rate N]`.
+- **A prod célok** a `v0.3.0` kiadásig `down` állapotban vannak: a `v0.1.0`-ban még nincs metrika ([0012](docs/decisions/0012-prometheus-monitoring.md)).
 
 ## Hibaelhárítás
 - **A `git push` elutasítva (`rejected … non-fast-forward` / `fetch first`):** közben a CI visszacommitolt a main-re. Javítás: `git pull --rebase`, majd újra `git push`.

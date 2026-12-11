@@ -1000,3 +1000,30 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: M5/e1 (5xx-panel javítása, README, a v0.3.0 előtt)
+
+**Kérés**
+- A képernyőmentés `m5-dashboard.png` néven, külön commitban, az evidence 3. részéből hivatkozva, azzal a jelzéssel, hogy a „Last 1 hour” ablakban, a terhelés közben készült.
+- Az 5xx-arány panel `or vector(0)` hiányának javítása; a `tests/test_dashboard.py` ellenőrizze, hogy minden hányados-panelen ott van az `or vector(0)`.
+- A README-vázlat az e1-be. Az m6/b2 (a (b) SLO negatív bizonyítéka) az M6 tervébe; az m5/e terve. A d2 két commitja és az e1 egy PR-ben menjen.
+
+**Eredmény**
+- `063f675` (a rebase előtt `aadfb33`): a felhasználó képe (`Stress Test.png` → `docs/evidence/m5-dashboard.png`, 2332×1260). Az evidence 3. része leírja: kb. 21:33-kor készült, „Last 1 hour” UTC, a látott értékek, és az 5xx-panel „No data” hibája.
+- Dashboard: az „5xx-arány” (id 3) számlálója `(… or vector(0))`; a diff csak ezt a lekérdezést és a panel leírását érinti.
+- Új teszt `test_every_ratio_numerator_defaults_to_zero`: minden `/`-t tartalmazó, nem `histogram_quantile` lekérdezés számlálójában `or vector(0)` kell.
+- README: a „Használat a fürtben (port-forward)” rész (táblázat, minta-feltöltés, naplókövetés Python-egysorossal) és az átrendezett „Megfigyelhetőség” rész, a mért SLI-kkel és a képre mutató hivatkozással.
+
+**Hibák**
+- Nem volt.
+
+**Ellenőrzés**
+- Az új teszt a javítás előtt elbukott, pontosan az „5xx-arány” panelen; a javítás után 6 passed.
+- A fürtbeli Prometheuson (csak olvasás): a régi lekérdezés `[]`-t adott, a javított `0`-t.
+- `uv run --env-file .env pytest -q`: 165 passed; ruff rendben; `gitleaks git`: no leaks found.
+- `scripts/check-monitoring.sh`: config, `test rules` és 19 dashboard-lekérdezés SUCCESS.
+- `kubectl apply --dry-run=server -k deploy/monitoring`: új `grafana-dashboards-…` ConfigMap; a léptetéskor a Grafana újraindul.
+- Nem ellenőriztem: a PR CI-futását (push után).
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
