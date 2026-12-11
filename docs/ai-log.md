@@ -1071,3 +1071,44 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: M6/a (mentés-, visszaállító és ellenőrző scriptek)
+
+**Kérés**
+- Az M6 első szelete új `m6` ágon, az `origin/main`-ről.
+- A visszaállításnál a worker álljon. A mentéskor, a törlés után és a visszaállítás után legyen darabszám és ellenőrzőösszeg.
+- Az adatvesztés `TRUNCATE` lesz, nem PVC-törlés (ez az m6/c).
+
+**Eredmény**
+- `scripts/db-backup.sh <ns> [fájl]`:
+  - `pg_dump -Fc` a `db-0` podban, a kimenet helyi fájlba streamelve (alapból `backups/<ns>-<UTC>.dump`);
+  - a fájl `600`-as jogú, a `backups/` gitignore-olt;
+  - előbb `.part` fájlba ír; a végén `pg_restore --list` ellenőrzi, és kiírja a méretet és a sha256-ot.
+- `scripts/db-restore.sh <ns> <fájl> [--verify-only]`:
+  - **`--verify-only`:** ideiglenes adatbázisba (`koltes_restore_check`) tölt vissza, kiírja a mentés és az élő DB statisztikáját, a végén (hibánál is) törli az ideiglenes DB-t.
+  - **Kapcsoló nélkül, romboló:** csak akkor indul, ha nem fut api- vagy worker-pod, és a namespace nevét beírva megerősítik. `--clean --if-exists --single-transaction`, utána kiírja a statisztikát.
+- `scripts/db-stats.sh <ns> [db]`: táblánként sorszám és ellenőrzőösszeg (md5 a sorok md5-jeiből, id szerinti sorrendben), és a legutóbbi feltöltés ideje. Csak olvas.
+- Jelszó nem kell: a podon belül a helyi socket `trust` (a `pg_hba.conf` szerint).
+
+**Hibák**
+- **Az első `db-backup.sh` futás:** a `pg_restore --list` csak a tartalomjegyzéket olvasta be, a 16 MB-os bemenet többi részét nem. A kubectl stdin-folyama 60 mp után `i/o timeout` hibával zárult.
+  - A hibát a `grep … || true` elnyelte, és a script „OK”-t írt ki.
+  - Javítás: a podban `pg_restore --list && cat >/dev/null`, és a lista hibája leállítja a scriptet. Utána 2,3 mp, hibaüzenet nélkül.
+  - Az elsőként készült mentést töröltem.
+- Az egyik ellenőrző `psql`-parancsomat rosszul idéztem; újrafuttattam.
+
+**Ellenőrzés** (mind a deven, nem rombolóan; a deven közben más kísérlet nem futott)
+- `bash -n` mindhárom scripten.
+- `db-stats.sh dev`: uploads 2113, transactions 441217, alembic_version 1; 1,2 mp.
+- `db-backup.sh dev`: 15 971 184 bájt, jogosultság 600, 3 táblaadat-bejegyzés.
+- `db-restore.sh dev <mentés> --verify-only`: a mentés és az élő DB mindhárom táblája sorszámban és ellenőrzőösszegben egyezik. Az ideiglenes DB utána nincs meg; 6,1 mp.
+- **Negatív próbák:**
+  - egy ideiglenes DB-ben egy tétel összegét +0,01-gyel módosítva a `transactions` ellenőrzőösszege megváltozik (`d09ad0f8…` → `3a01e8d4…`), az `uploads`-é nem;
+  - csonka mentésre a `--verify-only` 1-gyel lép ki, és az ideiglenes DB nem marad meg;
+  - a romboló ág futó api/worker mellett 1-gyel kilép, és kiírja a podokat;
+  - rossz megerősítésre „Megszakítva, nem történt változás.”, 1-gyel kilép.
+- A próbák után a dev DB statisztikája változatlan.
+- Nem próbáltam ki: a romboló visszatöltést. Az az m6/c-ben fut, külön jóváhagyással.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
