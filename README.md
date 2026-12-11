@@ -149,6 +149,8 @@ kubectl --context kind-koltes -n monitoring port-forward svc/grafana 3000:3000  
     -o jsonpath='{.data.password}' | base64 -d; echo
   ```
 - Anonim hozzáférés és regisztráció nincs. A datasource és a „Költéselemző” dashboard Gitből provisionálva ([deploy/monitoring/dashboards/koltes.json](deploy/monitoring/dashboards/koltes.json)); a felületen nem menthető módosítás, a dashboard a fájl szerkesztésével változik.
+- SLO-k (az API-kérések 99%-a nem 5xx; a jobok 95%-a 30 mp-en belül kész): a dashboard „SLO” sora, definíciók: [0013](docs/decisions/0013-slo-sli-meres.md). A konfiguráció, a szabályok és a dashboard-lekérdezések ellenőrzése: `scripts/check-monitoring.sh` (Docker kell).
+- Terhelésteszt a deven (35 perc, 1 feltöltés/mp; az SLI-ket a végén a Prometheusból kérdezi le): `scripts/loadtest.sh [kimeneti-könyvtár] [--duration MP] [--rate N]`.
 
 ## Hibaelhárítás
 - **A `git push` elutasítva (`rejected … non-fast-forward` / `fetch first`):** közben a CI visszacommitolt a main-re. Javítás: `git pull --rebase`, majd újra `git push`.

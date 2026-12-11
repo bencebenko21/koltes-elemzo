@@ -1,0 +1,96 @@
+# promtool test rules (scripts/check-monitoring.sh): az SLO recording rule-ok szintetikus sorokkal.
+# Percenkénti mintavétel; a 10. percben az 5 perces rate már állandó, így az arányok pontosak.
+rule_files:
+  - ../../deploy/monitoring/prometheus/rules.yml
+evaluation_interval: 1m
+
+tests:
+  # (a) 1000 kérésből 5 darab 5xx -> 0,995; a /health 5xx-e nem számít; a keret fele fogy el.
+  - interval: 1m
+    input_series:
+      - series: 'koltes_http_requests_total{env="dev",route="/api/uploads",status="202"}'
+        values: '0+199x10'
+      - series: 'koltes_http_requests_total{env="dev",route="/api/uploads",status="500"}'
+        values: '0+1x10'
+      - series: 'koltes_http_requests_total{env="dev",route="/health/ready",status="500"}'
+        values: '0+50x10'
+      - series: 'koltes_http_requests_total{env="dev",route="/metrics",status="200"}'
+        values: '0+100x10'
+    promql_expr_test:
+      - expr: koltes:sli_availability:ratio_rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'koltes:sli_availability:ratio_rate5m{env="dev"}'
+            value: 0.995
+      - expr: koltes:error_budget_burn_availability:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'koltes:error_budget_burn_availability:rate5m{env="dev"}'
+            value: 0.5
+
+  # (a) nulla 5xx: az 5xx-sorozat nem is létezik -> az SLI 1,0, nem üres
+  - interval: 1m
+    input_series:
+      - series: 'koltes_http_requests_total{env="dev",route="/api/uploads",status="202"}'
+        values: '0+200x10'
+    promql_expr_test:
+      - expr: koltes:sli_availability:ratio_rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'koltes:sli_availability:ratio_rate5m{env="dev"}'
+            value: 1
+      - expr: koltes:error_budget_burn_availability:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'koltes:error_budget_burn_availability:rate5m{env="dev"}'
+            value: 0
+
+  # (b) 99 done (95 belefér a 30 mp-be) + 1 technikai failed -> 95/100 = 0,95; a validálási hiba
+  # nem számít; két env külön sor
+  - interval: 1m
+    input_series:
+      - series: 'koltes_job_completion_seconds_bucket{env="dev",outcome="done",le="30.0"}'
+        values: '0+95x10'
+      - series: 'koltes_job_completion_seconds_count{env="dev",outcome="done"}'
+        values: '0+99x10'
+      - series: 'koltes_jobs_failed_total{env="dev"}'
+        values: '0+1x10'
+      - series: 'koltes_job_completion_seconds_count{env="dev",outcome="validation_failed"}'
+        values: '0+50x10'
+      - series: 'koltes_job_completion_seconds_bucket{env="prod",outcome="done",le="30.0"}'
+        values: '0+10x10'
+      - series: 'koltes_job_completion_seconds_count{env="prod",outcome="done"}'
+        values: '0+10x10'
+      - series: 'koltes_jobs_failed_total{env="prod"}'
+        values: '0+0x10'
+    promql_expr_test:
+      # 95/100 lebegőpontosan 0.9500000000000001: tűréssel (1e-9) vetjük össze
+      - expr: abs(koltes:sli_jobs_30s:ratio_rate5m{env="dev"} - 0.95) < bool 1e-9
+        eval_time: 10m
+        exp_samples:
+          - labels: '{env="dev"}'
+            value: 1
+      - expr: koltes:sli_jobs_30s:ratio_rate5m{env="prod"}
+        eval_time: 10m
+        exp_samples:
+          - labels: 'koltes:sli_jobs_30s:ratio_rate5m{env="prod"}'
+            value: 1
+
+  # (b) nulla technikai hiba: a failed-sorozat nem is létezik -> 100 done, mind belefér -> 1,0
+  - interval: 1m
+    input_series:
+      - series: 'koltes_job_completion_seconds_bucket{env="dev",outcome="done",le="30.0"}'
+        values: '0+100x10'
+      - series: 'koltes_job_completion_seconds_count{env="dev",outcome="done"}'
+        values: '0+100x10'
+    promql_expr_test:
+      - expr: koltes:sli_jobs_30s:ratio_rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'koltes:sli_jobs_30s:ratio_rate5m{env="dev"}'
+            value: 1
+      - expr: koltes:error_budget_burn_jobs_30s:rate5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'koltes:error_budget_burn_jobs_30s:rate5m{env="dev"}'
+            value: 0

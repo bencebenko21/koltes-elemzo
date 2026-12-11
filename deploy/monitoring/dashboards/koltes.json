@@ -47,13 +47,392 @@
   },
   "panels": [
     {
+      "id": 10,
+      "type": "row",
+      "title": "SLO (docs/decisions/0013)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "stat",
+      "title": "(a) Nem 5xx kérések aránya · cél: 99%",
+      "description": "A kiválasztott időablakra ($__range). A /metrics és a /health/* nélkül. Hiányzó 5xx-sorozat: 0 (or vector(0)).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.99
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - ((sum(increase(koltes_http_requests_total{env=\"$env\",route!~\"/metrics|/health/.*\",status=~\"5..\"}[$__range])) or vector(0)) / sum(increase(koltes_http_requests_total{env=\"$env\",route!~\"/metrics|/health/.*\"}[$__range])))",
+          "legendFormat": "",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "(a) Hibakeret-felhasználás",
+      "description": "A kiválasztott időablakra ($__range). (1 − SLI) / (1 − 0,99); 100% fölött a keret elfogyott.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "((sum(increase(koltes_http_requests_total{env=\"$env\",route!~\"/metrics|/health/.*\",status=~\"5..\"}[$__range])) or vector(0)) / sum(increase(koltes_http_requests_total{env=\"$env\",route!~\"/metrics|/health/.*\"}[$__range]))) / (1 - 0.99)",
+          "legendFormat": "",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "(b) 30 mp-en belül done · cél: 95%",
+      "description": "A kiválasztott időablakra ($__range). Done ≤30 mp a feltöltéstől / (done + technikai failed). Validálási hiba nem számít.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.95
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(increase(koltes_job_completion_seconds_bucket{env=\"$env\",outcome=\"done\",le=\"30.0\"}[$__range])) or vector(0)) / ((sum(increase(koltes_job_completion_seconds_count{env=\"$env\",outcome=\"done\"}[$__range])) or vector(0)) + (sum(increase(koltes_jobs_failed_total{env=\"$env\"}[$__range])) or vector(0)))",
+          "legendFormat": "",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "(b) Hibakeret-felhasználás",
+      "description": "A kiválasztott időablakra ($__range). (1 − SLI) / (1 − 0,95); 100% fölött a keret elfogyott.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(1 - (sum(increase(koltes_job_completion_seconds_bucket{env=\"$env\",outcome=\"done\",le=\"30.0\"}[$__range])) or vector(0)) / ((sum(increase(koltes_job_completion_seconds_count{env=\"$env\",outcome=\"done\"}[$__range])) or vector(0)) + (sum(increase(koltes_jobs_failed_total{env=\"$env\"}[$__range])) or vector(0)))) / (1 - 0.95)",
+          "legendFormat": "",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "(a) SLI idősor · cél: 99%",
+      "description": "Recording rule; a vonal a cél (99%). docs/decisions/0013.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": null,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.99
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "koltes:sli_availability:ratio_rate5m{env=\"$env\"}",
+          "legendFormat": "SLI (5 perces ablak)",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "(b) SLI idősor · cél: 95%",
+      "description": "Recording rule; a vonal a cél (95%). docs/decisions/0013.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 6,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": null,
+          "max": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.95
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "koltes:sli_jobs_30s:ratio_rate5m{env=\"$env\"}",
+          "legendFormat": "SLI (5 perces ablak)",
+          "range": true
+        }
+      ]
+    },
+    {
       "id": 1,
       "type": "row",
       "title": "API",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 14,
         "w": 24,
         "h": 1
       },
@@ -70,7 +449,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 1,
+        "y": 15,
         "w": 12,
         "h": 8
       },
@@ -114,7 +493,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 1,
+        "y": 15,
         "w": 12,
         "h": 8
       },
@@ -158,7 +537,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 9,
+        "y": 23,
         "w": 12,
         "h": 8
       },
@@ -222,7 +601,7 @@
       "description": "A prod célok a v0.3.0-ig down állapotban vannak (docs/decisions/0012).",
       "gridPos": {
         "x": 12,
-        "y": 9,
+        "y": 23,
         "w": 12,
         "h": 8
       },
@@ -293,7 +672,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 17,
+        "y": 31,
         "w": 24,
         "h": 1
       },
@@ -310,7 +689,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 18,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -374,7 +753,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 18,
+        "y": 32,
         "w": 12,
         "h": 8
       },
@@ -438,7 +817,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 26,
+        "y": 40,
         "w": 12,
         "h": 8
       },

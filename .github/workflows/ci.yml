@@ -58,6 +58,9 @@ jobs:
       - run: uv run pytest
       - run: uv run ruff check .
       - run: uv run ruff format --check .
+      # Prometheus-konfiguráció, SLO-szabályok (promtool test rules) és dashboard-lekérdezések
+      # a rögzített Prometheus image promtooljával (docs/decisions/0013)
+      - run: scripts/check-monitoring.sh
 
   # végponttól végpontig teszt (SPEC 6): a teljes Compose-stack a helyben épített image-ből,
   # a tesztek HTTP-n mennek ellene (e2e/). A jelszó ugyanaz a rögzített, nem titkos

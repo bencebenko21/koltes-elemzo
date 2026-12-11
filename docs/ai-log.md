@@ -866,3 +866,73 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: M5/c léptetés utáni ellenőrzés
+
+**Kérés**
+- A felhasználó az `f581c1d`-t a main-re léptette, és belépett a Grafanába. A fürtbeli ellenőrzések: Argo, a `grafana` pod, `/api/health`, anonim és hitelesített `/api/search`, `/api/datasources`, `/api/ds/query`; a nyers, jelszómentes kimenet az evidence 2. részébe; a main és az `external-images` futás. Utána az m5/d terve.
+
+**Eredmény**
+- 19:56:20Z: a `koltes-dev`, a `koltes-prod` és a `koltes-monitoring` `Synced Healthy` az `ed5a23e`-n (bot-commit `deploy(dev): sha-f581c1d`). A `grafana` pod Ready, 0 újraindulással (indult 19:49:50Z); a `prometheus` változatlan.
+- Grafana API (port-forward):
+  - `/api/health` 200 (13.3.2); anonim `/api/search` 401;
+  - `/api/search` 200: a `koltes` dashboard; `/api/datasources` 200: `prometheus`, `readOnly: true`;
+  - `/api/ds/query` 200: a 2-es panel lekérdezése (`$env`=dev), a Grafana a `$__rate_interval`-t `1m15s`-ra helyettesítette; 6 pont, kb. 0,37 kérés/s, `status="200"`.
+
+  A nyers kimenet az evidence 2. részében van.
+- Main `ci` `48862144003` zöld, benne az `external-images`: „OK 3 külső image”, a Postgresnél az egyetlen kivétel elnyomva.
+- Az `m5` rebase-elve az `origin/main`-re (`ed5a23e`).
+
+**Hibák**
+- Nem volt.
+
+**Ellenőrzés**
+- `kubectl -n argocd get applications`, `kubectl -n monitoring get pods`, a Grafana API Python-scripttel. A jelszó a Secretből egy környezeti változóba került, onnan a Basic auth fejlécbe; nem írtam ki. `gh run view 48862144003` és a job naplója.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: M5/d1 (SLO-szabályok, dashboard SLO-sor, terheléses script)
+
+**Kérés**
+- Az m5/d első fele a jóváhagyott terv szerint, a kiegészítéssel:
+  - a hiányzó idősorokra (nincs 5xx, nincs technikai hiba) `or vector(0)` mindkét SLI-ben és a dashboard stat-paneljeiben;
+  - a promtool rule-tesztben külön nulla-hibás eset (1000/0 → 1,0; 100 done / 0 failed → 1,0).
+- A d2 előtt a `/api/v1/rules`-on ellenőrizni, hogy a rule-ok betöltöttek és értéket adnak; a futás előtt és után a dev DB mérete.
+
+**Eredmény**
+- `deploy/monitoring/prometheus/rules.yml`: 8 recording rule, `koltes-slo` csoport, 5 perc, env-enként. A `prometheus.yml` `rule_files`-szal, a kustomization a ConfigMapbe teszi.
+- **Eltérés a kéréstől:** a rule-okban a `vector(0)` helyett `or 0 * sum by (env) (<összes>)` szerepel. A rule-ok env-enként csoportosítanak, a `vector(0)`-nak nincs címkéje, így nem illeszkedne a `dev`/`prod` sorokhoz. A dashboard stat-paneljeiben és a terheléses scriptben (egy env-re szűrve) az `or vector(0)` maradt. A 0013 leírja.
+- `tests/prometheus/rules_test.yml`, 4 eset:
+  - 1000 kérés, 5 darab 5xx → 0,995, keret 0,5;
+  - nulla 5xx → 1, keret 0;
+  - 95/100 (dev) és 10/10 (prod);
+  - nulla technikai hiba → 1, keret 0.
+- Dashboard: új „SLO” sor felül (panel-id 10–16), a meglévő panelek azonosítója nem változott.
+  - SLI stat-panelek `$__range`-re, a cél a címben és küszöbként (99%, 95%);
+  - hibakeret-felhasználás %-ban;
+  - két idősor a rule-okból, a cél vonalával.
+
+  A `tests/test_dashboard.py` új tesztje ezeket ellenőrzi.
+- `scripts/check-monitoring.sh`: `promtool check config`, `test rules` és a dashboard-lekérdezések ellenőrzése. A CI `test` jobjának új lépése.
+- `scripts/loadtest.py` (`httpx2`) és `scripts/loadtest.sh` (újrainduló port-forwardok). ADR 0013. README: két sor a „Megfigyelhetőség” részben.
+- Ebben a commitban van még az evidence 2. része és az M5/b, M5/c léptetés utáni naplóbejegyzése.
+
+**Hibák**
+- A `promtool test rules` első futása elbukott: a 95/100 lebegőpontosan `0.9500000000000001`, a promtool pedig pontos egyezést vár. A dev-esetet `abs(sli - 0.95) < bool 1e-9` → 1 formában ellenőrzöm; a pontosan 1-es eseteket változatlanul.
+
+**Ellenőrzés**
+- `scripts/check-monitoring.sh`: config SUCCESS (1 rule file, 8 rules); test rules SUCCESS; dashboard: „SUCCESS: 19 rules found”.
+- Mutációs próba: a rules.yml-ből mindkét `or` ágat kivéve a nulla-hibás esetek elbuknak (`got: nil` négyszer); visszaállítva zöld.
+- Helyi próbafutás Compose-zal és egy ideiglenes Prometheusszal (`env=dev` címke, ugyanaz a rules.yml):
+  - `loadtest.py --duration 90 --rate 2`: 180 feltöltés, mind 202; végállapot 151 done és 29 failed; 0 eltérés a helyes/hibás szándéktól;
+  - Prometheus: mindkét SLI 1,0 (az 5xx-sorozat nem létezett, az `or vector(0)` adott 0-t); `requests_total` 182,25, `jobs_validation_failed` 25,875 (az `increase` extrapolációja a 135 mp-es ablak szélein); done p95 0,98 mp; legnagyobb sorhossz 2;
+  - `/api/v1/rules`: mind a 8 rule `ok`, és mind ad értéket.
+
+  A konténert és a Compose-stacket utána leállítottam.
+- `uv run --env-file .env pytest -q`: 164 passed; ruff rendben; `gitleaks git`: no leaks found; `bash -n` minden scriptre.
+- `kubectl apply --dry-run=server -k deploy/monitoring`: a Prometheus és a Grafana dashboard-ConfigMapjének új hash-e van, ezért a léptetéskor mindkét pod újraindul. A Prometheus adatai a PVC-n maradnak.
+- Nem ellenőriztem: a rule-ok fürtbeli betöltését (léptetés után, `/api/v1/rules`) és a CI új lépését a GitHubon.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

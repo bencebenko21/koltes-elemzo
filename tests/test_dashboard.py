@@ -55,3 +55,23 @@ def test_required_metrics_have_panels():
 def test_unique_panel_ids():
     ids = [p["id"] for p in load()["panels"]]
     assert len(ids) == len(set(ids))
+
+
+def test_slo_row_shows_sli_target_and_budget():
+    """SLO-sor (0013): SLI a választott ablakra, cél a címben és küszöbként, hibakeret, idősor."""
+    by_id = {p["id"]: p for p in load()["panels"]}
+    sli_a, budget_a, sli_b, budget_b = (by_id[i] for i in (11, 12, 13, 14))
+    assert "99%" in sli_a["title"] and "95%" in sli_b["title"]
+    for panel, target in ((sli_a, 0.99), (sli_b, 0.95)):
+        steps = panel["fieldConfig"]["defaults"]["thresholds"]["steps"]
+        assert steps[-1]["value"] == target
+    for panel in (sli_a, budget_a, sli_b, budget_b):
+        expr = panel["targets"][0]["expr"]
+        assert "[$__range]" in expr
+        # hiányzó hibasorozat (nincs 5xx / technikai hiba) esetén is legyen érték, ne üres
+        assert "or vector(0)" in expr, panel["title"]
+    assert 'route!~"/metrics|/health/.*"' in sli_a["targets"][0]["expr"]
+    assert 'le="30.0"' in sli_b["targets"][0]["expr"]
+    assert "koltes_jobs_failed_total" in sli_b["targets"][0]["expr"]
+    assert by_id[15]["targets"][0]["expr"].startswith("koltes:sli_availability:ratio_rate5m")
+    assert by_id[16]["targets"][0]["expr"].startswith("koltes:sli_jobs_30s:ratio_rate5m")

@@ -1,0 +1,39 @@
+# SLO recording rule-ok (SPEC 6; docs/decisions/0013), 5 perces ablakra, környezetenként (env).
+# Ellenőrzés: scripts/check-monitoring.sh (promtool check rules és test rules: tests/prometheus/).
+#
+# Hiányzó idősor: ha nincs 5xx vagy technikai hiba, a számláló sorozata nem létezik, és a
+# kifejezés üres eredményt adna. Ezért „or 0 * <ugyanaz env-enként>”: ez minden forgalmas env-re 0-t
+# ad. A „vector(0)” itt nem jó, mert címke nélküli, így nem illeszkedne a by (env) sorokhoz.
+# Forgalom nélkül (0/0) az SLI nem értelmezett (NaN).
+groups:
+  - name: koltes-slo
+    rules:
+      # (a) Az API-kérések 99%-a nem 5xx. A /metrics és a /health/* gépi forgalom, kimarad.
+      - record: koltes:http_requests:rate5m
+        expr: sum by (env) (rate(koltes_http_requests_total{route!~"/metrics|/health/.*"}[5m]))
+      - record: koltes:http_requests_5xx:rate5m
+        expr: >-
+          sum by (env) (rate(koltes_http_requests_total{route!~"/metrics|/health/.*",status=~"5.."}[5m]))
+          or 0 * sum by (env) (rate(koltes_http_requests_total{route!~"/metrics|/health/.*"}[5m]))
+      - record: koltes:sli_availability:ratio_rate5m
+        expr: 1 - koltes:http_requests_5xx:rate5m / koltes:http_requests:rate5m
+      - record: koltes:error_budget_burn_availability:rate5m
+        expr: (1 - koltes:sli_availability:ratio_rate5m) / (1 - 0.99)
+
+      # (b) A jobok 95%-a 30 mp-en belül done (a feltöltéstől). Nevező: done + technikai failed;
+      # a validálási hiba nem számít (a fájl hibája, nem a szolgáltatásé). le="30.0": a
+      # prometheus_client így írja ki a bucket-határt.
+      - record: koltes:jobs_done_within_30s:rate5m
+        expr: >-
+          sum by (env) (rate(koltes_job_completion_seconds_bucket{outcome="done",le="30.0"}[5m]))
+      - record: koltes:jobs_slo_total:rate5m
+        expr: >-
+          sum by (env) (rate(koltes_job_completion_seconds_count{outcome="done"}[5m]))
+          + (
+            sum by (env) (rate(koltes_jobs_failed_total[5m]))
+            or 0 * sum by (env) (rate(koltes_job_completion_seconds_count{outcome="done"}[5m]))
+          )
+      - record: koltes:sli_jobs_30s:ratio_rate5m
+        expr: koltes:jobs_done_within_30s:rate5m / koltes:jobs_slo_total:rate5m
+      - record: koltes:error_budget_burn_jobs_30s:rate5m
+        expr: (1 - koltes:sli_jobs_30s:ratio_rate5m) / (1 - 0.95)
