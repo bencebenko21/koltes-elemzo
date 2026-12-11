@@ -9,4 +9,4 @@ resources:
   - ../../base
 images:
   - name: ghcr.io/bencebenko21/koltes-elemzo
-    newTag: v0.1.0
+    newTag: v0.3.0
