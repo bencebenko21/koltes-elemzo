@@ -216,8 +216,17 @@ scripts/loadtest.sh docs/evidence/m5-loadtest     # alapértékek: --duration 21
 
 **Értékelés:** mindkét SLO teljesült, nagy tartalékkal. Ez a terhelés viszont szerény volt: 1 feltöltés/mp, egy worker, a sor legfeljebb 2 job hosszú. A worker egy jobbal kb. 0,05 s alatt végez, így elméletileg nagyságrendekkel nagyobb ütemet is bírna, de a (b) SLO határát ez a mérés nem kereste. Ha a határ is kell, egy későbbi futás emelt `--rate`-tel (pl. 5–10/s) megmutatja, mikor nő a sor a 30 mp-es határ fölé. Javítás nem szükséges.
 
-**Képernyőmentés:** a Grafana „Költéselemző” dashboardja, `env=dev`, 2026-12-11 21:04–21:41 UTC. A felhasználó adja hozzá.
-<!-- ide jön a képernyőmentés (pl. m5-dashboard.png) -->
+**Képernyőmentés** (a felhasználó készítette): a Grafana „Költéselemző” dashboardja, `env=dev`.
+- **A „Last 1 hour” (UTC) ablakban, a terhelés közben készült**, kb. 21:33-kor. A kép tehát kb. 20:33–21:33-at mutatja, nem a teljes mérési ablakot (21:04:29Z–21:40:13Z). Az SLO-sor stat-paneljei ezért erre az egy órára számolnak; az ablakra vonatkozó, mérvadó értékek a fenti nyers lekérdezésekben vannak.
+- **Amit a kép mutat:**
+  - az SLO-sor: (a) 100,00%, keret 0,00%; (b) 100,00%, keret 0,00%. Mindkét SLI-idősor végig 100%;
+  - kb. 1 kérés/s `202`;
+  - a jobok percenként: done kb. 45, validation_failed kb. 10–15;
+  - a feltöltéstől done-ig eltelt idő p95-ön kb. 1 s;
+  - a sorhossz 1 körül; az `api` és a `worker` `up`.
+- **Hiba a dashboardon:** az „5xx-arány” panel „No data”-t mutat, mert a lekérdezéséből kimaradt az `or vector(0)`, így 5xx nélkül üres. 0%-ot kellene mutatnia. Javítás az M5/e-ben.
+
+![A Költéselemző dashboard a terhelés közben (env=dev, Last 1 hour UTC)](m5-dashboard.png)
 
 **Nyers lekérdezés-kimenet, a két SLI:**
 ```json
