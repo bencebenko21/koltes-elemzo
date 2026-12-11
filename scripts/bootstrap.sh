@@ -63,9 +63,11 @@ for env in dev prod; do
   k apply -f "$root/deploy/argocd/app-$env.yaml"
 done
 
-# 5. Megfigyelés (SPEC 9.9): Prometheus a monitoring namespace-ben, a devet és a prodot is figyeli.
+# 5. Megfigyelés (SPEC 9.9): Prometheus és Grafana a monitoring namespace-ben, a devet és a prodot is figyeli.
 echo "== namespace és Application: koltes-monitoring"
 k create namespace monitoring --dry-run=client -o yaml | k apply -f -
+# a Grafana admin-jelszava (nincs Gitben); az Application előtt, hogy a pod első indulásakor meglegyen
+"$root/scripts/grafana-secret.sh"
 k apply -f "$root/deploy/argocd/app-monitoring.yaml"
 
 echo "KÉSZ. Állapot: kubectl --context kind-$CLUSTER_NAME -n argocd get applications"

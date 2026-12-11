@@ -1,0 +1,12 @@
+# Dashboard-provider: a /etc/grafana/dashboards alatti JSON-ok (a grafana-dashboards ConfigMap).
+# A felületen nem menthető módosítás: a forrás a Git (deploy/monitoring/dashboards/).
+apiVersion: 1
+providers:
+  - name: koltes
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/dashboards
+      foldersFromFilesStructure: false

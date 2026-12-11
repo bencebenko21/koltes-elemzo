@@ -792,3 +792,77 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: M5/b léptetés utáni ellenőrzés
+
+**Kérés**
+- A felhasználó az `ac29183`-at a main-re léptette. A bootstrap futtatása, majd: `koltes-monitoring` `Synced Healthy`, Prometheus targets (dev `up`, prod `down`), a prod worker újraindulása, prod E2E, az `external-images` eredménye.
+
+**Eredmény**
+- A `scripts/bootstrap.sh` idempotensen futott: a dev és a prod namespace, Secret és Application `unchanged`, illetve „már létezik”; a `koltes-monitoring` Application `created`.
+- 19:36:03Z: a `koltes-dev`, a `koltes-prod` és a `koltes-monitoring` `Synced Healthy` az `ac29183`-on. A `prometheus` pod `1/1 Running`, 0 újraindulással; a `prometheus-data` PVC `Bound` (2Gi, `standard`).
+- Prometheus `/api/v1/targets` (port-forwarddal):
+  - `api` és `worker` dev: `up`;
+  - `api` prod: `down`, „server returned HTTP status 404 Not Found” (a `v0.1.0`-ban nincs `/metrics`);
+  - `worker` prod: `down`, „dial …” (a `v0.1.0` worker nem figyel a 9100-on).
+
+  A prod állapota a `v0.3.0`-ig várható (0012).
+- Lekérdezés `sum by (env, route, status) (koltes_http_requests_total)`: dev `/health/ready` 200: 149, `/health/live` 200: 74, `/metrics` 200: 4.
+- A prod worker 19:36:02Z-kor rolling-újraindult a `v0.1.0`-val (új ReplicaSet `worker-6778dbf998`, `containerPort 9100 metrics`); a `worker-metrics` Service létrejött. A worker naplója a régi szöveges formátum („worker indul, szabályverzió 1”), mert ez a `v0.1.0` kódja.
+- Prod E2E (port-forward `svc/api 18080:80`, `/health/live` commit `ed194b8…`): `E2E_BASE_URL=http://localhost:18080 uv run pytest e2e -q` → 3 passed.
+- Main `ci` `48859631950`: minden job zöld (`release`, `deploy-prod` kimaradt). Az `external-images` naplója: a Postgres-nél „Some vulnerabilities have been ignored/suppressed”, majd „OK 2 külső image”. Bot-commit: `14d7c9c deploy(dev): sha-ac29183`.
+- Az `m5` ág rebase-elve az `origin/main`-re (`14d7c9c`).
+
+**Hibák**
+- A felhasználó üzenete szerint a main-futás és a bot-commit már kész volt, de a futás még ment, bot-commit pedig nem volt. A bootstrapet és az Argo-ellenőrzést ettől függetlenül elvégeztem, az `external-images` eredményét a futás végén néztem meg.
+
+**Ellenőrzés**
+- `kubectl -n argocd get applications`, `kubectl -n monitoring get pods,pvc`, `kubectl -n prod get pods,rs,svc`, a Prometheus HTTP API (`/api/v1/targets`, `/api/v1/query`), prod E2E, `gh run view 48859631950` és a job naplója.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: M5/c (Grafana és dashboard)
+
+**Kérés**
+- A Grafana a terv szerint:
+  - digesttel rögzített, legalább 7 napos image, a verzió és a digest a registryből, a dátum a GitHubról; a külső Trivy-job tőle se bukjon el, `.trivyignore`-bővítés nélkül;
+  - `fsGroup` 472, `readOnlyRootFilesystem`, `emptyDir` a `/var/lib/grafana` és a `/tmp` alá, seccomp, drop ALL, `automountServiceAccountToken: false`;
+  - a jelszó a `scripts/grafana-secret.sh`-ból, a bootstrap az Application előtt hívja; anonim hozzáférés nincs;
+  - dashboard Gitben, `$env` változóval és a kért panelekkel; ellenőrzés a Grafana API-n, nyers kimenettel az evidence-ben.
+- Kiegészítések:
+  1. `GF_PLUGINS_PREINSTALL_DISABLED=true`, és ellenőrizni, hogy nincs kifelé irányuló hívás;
+  2. a memóriát mérni (`docker stats`), és 300 Mi fölött 768 Mi limitet adni;
+  3. a Grafana jelszava semmilyen kimenetben ne jelenjen meg.
+
+**Eredmény**
+- Image: `grafana/grafana:13.3.2@sha256:81556409…`.
+  - GitHub `v13.3.2`: 2026-11-24; Docker Hub `last_updated` 2026-11-24T16:02Z, ugyanazzal a digesttel (manifest list, amd64 `1b8b4d34…`).
+  - A 2026-12-08-i 13.4.0 és 13.3.3 túl friss volt.
+  - Alpine 3.24.4, Trivy CRITICAL: 0; az image felhasználója 472.
+- `deploy/monitoring/grafana.yaml` (Deployment és Service), `grafana/datasources.yaml`, `grafana/dashboards.yaml`, `dashboards/koltes.json` (`configMapGenerator`).
+- `scripts/grafana-secret.sh`; a bootstrap 5. lépése: namespace → Secret → Application. `versions.env` `GRAFANA_*`; `tests/test_dashboard.py` (4 teszt).
+- README: „Megfigyelhetőség” rész (port-forward, a jelszó lekérdezésének módja). ADR 0012: „Grafana” rész. Evidence: `docs/evidence/m5-observability.md`, 1. rész.
+- A memória kb. 278 MiB (a 300 Mi-s határ alatt), ezért a limit 512Mi maradt.
+- A bootstrap a léptetés előtt lefutott: „grafana-admin Secret létrehozva (monitoring)”, minden más `unchanged`. Második `grafana-secret.sh`: „már létezik, változatlan”. A Secretből csak a kulcs nevét (`password`) írattam ki.
+- A post-promotion m5/b-ellenőrzés naplóbejegyzése (fent) ezzel a commitmal kerül be.
+
+**Hibák**
+- A dashboard-teszt első változatába egy nem létező `yaml_free_check` importot írtam (helyőrző). Lefuttatás előtt felülírtam a végleges tesztfájllal.
+- A `promtool` első futása „permission denied” volt: a konténer 65534-es felhasználója nem olvashatta a privát scratch mappát. `--user $(id -u):$(id -g)`-vel lefutott.
+
+**Ellenőrzés**
+- `uv run --env-file .env pytest -q`: 163 passed; ruff rendben; `gitleaks git`: no leaks found; `bash -n` a scriptekre.
+- A dashboard 13 lekérdezése (`$env`→`dev`, `$__rate_interval`→`1m`) recording rule-ként: `promtool check rules` → „SUCCESS: 13 rules found”.
+- Helyi Grafana-próba (`--read-only --user 472:472 --cap-drop ALL`, tmpfs, kijárat nélküli `--internal` hálózat):
+  - `/api/health` 200 (13.3.2); anonim `/api/search` 401;
+  - hitelesítve a `/api/search`-ben ott a `koltes` dashboard, a `/api/datasources`-ban a `prometheus` (`readOnly: true`).
+
+  A nyers kimenet az evidence 1. részében van.
+- Kimenő hívás: a naplóban nincs `error`, `dial tcp` vagy `lookup`. Ellenpróba a kapcsolók nélkül: a `plugin.backgroundinstaller`, a `grafana.update.checker` és a `plugin.angulardetectorsprovider` hibát naplózott, mert a grafana.com-ot nem érte el. Megjegyzés: a mi próbánk kb. 50 mp-ig futott, az ellenpróba 45 mp-ig.
+- `kubectl kustomize deploy/monitoring`: 4 ConfigMap, 2 Deployment, 2 Service, 1 PVC. `--dry-run=server`: a Grafana erőforrásai `created`; a figyelmeztetések csak az apply-annotációról szólnak.
+- `scripts/scan-external-images.sh`: „OK 3 külső image”.
+- Nem ellenőriztem még: az Argo szinkronját és a fürtbeli Grafanát (a léptetés után; evidence 2. rész), és az `external-images` jobot a GitHubon.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

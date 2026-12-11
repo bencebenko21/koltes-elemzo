@@ -1,4 +1,4 @@
-# Megfigyelés (SPEC 9.9; docs/decisions/0012): Prometheus (és az m5/c-ben Grafana) sima manifestként,
+# Megfigyelés (SPEC 9.9; docs/decisions/0012): Prometheus és Grafana sima manifestként,
 # Helm nélkül, a monitoring namespace-ben. Egy példány figyeli a devet és a prodot is.
 # Argo CD Application: deploy/argocd/app-monitoring.yaml.
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -6,8 +6,19 @@ kind: Kustomization
 namespace: monitoring
 resources:
   - prometheus.yaml
-# a konfiguráció változásakor a név hash-utótagja változik, így a Deployment újraindul
+  - grafana.yaml
+# a konfiguráció változásakor a név hash-utótagja változik, így a Deployment újraindul.
+# A Grafana-jelszó Secretje nincs itt: scripts/grafana-secret.sh (a bootstrap hívja).
 configMapGenerator:
   - name: prometheus-config
     files:
       - prometheus/prometheus.yml
+  - name: grafana-datasources
+    files:
+      - grafana/datasources.yaml
+  - name: grafana-dashboard-provider
+    files:
+      - grafana/dashboards.yaml
+  - name: grafana-dashboards
+    files:
+      - dashboards/koltes.json

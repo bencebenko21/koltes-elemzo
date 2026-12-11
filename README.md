@@ -117,7 +117,7 @@ curl localhost:8001/health/live                   # port-forward után: a commit
 ## Helyi Kubernetes (kind + Argo CD)
 Kell hozzá: Docker. A `kind` és a `kubectl` rögzített verzióját a script tölti le a `.tools/bin` alá (sudo nélkül).
 ```bash
-scripts/bootstrap.sh            # fürt + Argo CD + dev és prod (namespace, DB-Secret, Application); többször is futtatható
+scripts/bootstrap.sh            # fürt + Argo CD + dev és prod (namespace, DB-Secret, Application) + monitoring; többször is futtatható
 export PATH="$PWD/.tools/bin:$PATH"
 kubectl --context kind-koltes -n argocd get applications             # koltes-dev, koltes-prod: Synced / Healthy
 kubectl --context kind-koltes -n dev get pods                         # db-0, api, worker: Running
@@ -136,6 +136,19 @@ E2E_BASE_URL=http://localhost:8000 uv run pytest e2e                  # a három
     -o jsonpath='{.data.password}' | base64 -d; echo
   ```
 - A fürt törlése: `.tools/bin/kind delete cluster --name koltes`.
+
+## Megfigyelhetőség (Prometheus, Grafana)
+A `monitoring` namespace-ben egy Prometheus és egy Grafana figyeli a devet és a prodot (`koltes-monitoring` Application; [0011](docs/decisions/0011-metrikak-es-json-naplo.md), [0012](docs/decisions/0012-prometheus-monitoring.md)).
+```bash
+kubectl --context kind-koltes -n monitoring port-forward svc/prometheus 9090:9090   # http://localhost:9090/targets
+kubectl --context kind-koltes -n monitoring port-forward svc/grafana 3000:3000      # http://localhost:3000, felhasználó: admin
+```
+- A Grafana admin-jelszavát a `scripts/grafana-secret.sh` generálja a `grafana-admin` Secretbe (a bootstrap hívja); Gitben nincs, a script nem írja ki. Lekérdezés a saját terminálodba (ne írd fájlba):
+  ```bash
+  kubectl --context kind-koltes -n monitoring get secret grafana-admin \
+    -o jsonpath='{.data.password}' | base64 -d; echo
+  ```
+- Anonim hozzáférés és regisztráció nincs. A datasource és a „Költéselemző” dashboard Gitből provisionálva ([deploy/monitoring/dashboards/koltes.json](deploy/monitoring/dashboards/koltes.json)); a felületen nem menthető módosítás, a dashboard a fájl szerkesztésével változik.
 
 ## Hibaelhárítás
 - **A `git push` elutasítva (`rejected … non-fast-forward` / `fetch first`):** közben a CI visszacommitolt a main-re. Javítás: `git pull --rebase`, majd újra `git push`.

@@ -1,7 +1,7 @@
-# 0012: Prometheus a monitoring namespace-ben, Helm nélkül; külső image-ek vizsgálata
+# 0012: Prometheus és Grafana a monitoring namespace-ben, Helm nélkül; külső image-ek vizsgálata
 
 - Dátum: 2026-12-11
-- Állapot: elfogadva (M5/b: Prometheus; az M5/c a Grafanával egészíti ki)
+- Állapot: elfogadva (M5/b: Prometheus; M5/c: Grafana és dashboard)
 
 ## Kontextus
 A SPEC 9.9 szerint a Prometheus és a Grafana sima manifestből (Helm nélkül) fut, a `monitoring` namespace-ben. Egyetlen példány figyeli a `dev` és a `prod` környezetet. A SPEC 9.7 szerint a verziók a `scripts/versions.env`-ben vannak rögzítve, a SPEC 9.8 szerint pedig kritikus, javítható sebezhetőségnél a CI elbukik. A metrikák leírása: 0011.
@@ -51,7 +51,38 @@ A prod `api` és `worker` célja a `v0.3.0`-ig `down` állapotban lesz. A `v0.1.
     - Eddig a CI csak a saját image-et vizsgálta, ezért ez most derült ki.
   - Ellenőrizve: más útvonallal és lejárt dátummal a kivétel nem hat, a vizsgálat elbukik.
 
+### Grafana (M5/c)
+- **Image:** `grafana/grafana:13.3.2@sha256:81556409…`.
+  - GitHub-kiadás `v13.3.2`: 2026-11-24. A Docker Hub tag és a digest ugyanakkori, a registryből ellenőrizve.
+  - A 2026-12-08-i kiadások (13.4.0, 13.3.3) 7 napnál frissebbek voltak.
+  - Alpine 3.24.4 alapú; Trivy (`CRITICAL --ignore-unfixed`): 0. A `.trivyignore.yaml` nem bővült.
+  - A `versions.env` `GRAFANA_*` sorait ugyanaz a teszt veti össze a manifesttel.
+- **Keményítés:**
+  - uid/gid/`fsGroup` 472, `runAsNonRoot`, seccomp RuntimeDefault;
+  - `readOnlyRootFilesystem`, drop ALL, `automountServiceAccountToken: false`;
+  - requests 100m / 128Mi, memória-limit 512Mi;
+  - `emptyDir` a `/var/lib/grafana` (256Mi) és a `/tmp` alá; `GF_LOG_MODE=console`, így a `/var/log/grafana` alá nem ír.
+
+  Helyi próba (`docker run --read-only --user 472:472 --cap-drop ALL`, tmpfs): elindult, nagyjából 278 MiB memóriával. Ez a megbeszélt 300 Mi-s határ alatt van, ezért a limit 512Mi maradt, nem 768Mi.
+- **Minden provisionálva, az adat nem tartós:** a datasource (`grafana/datasources.yaml`, `uid: prometheus`, `editable: false`), a provider (`allowUiUpdates: false`) és a `dashboards/koltes.json` `configMapGenerator`-ral kerül ConfigMapbe.
+  - A Grafana saját adatbázisa `emptyDir`-en van, ezért újraindításkor minden a Gitből és a Secretből jön újra.
+  - A felületen tett módosítás nem marad meg. Ez szándékos: a dashboard forrása a Git.
+- **Admin-jelszó:**
+  - a `scripts/grafana-secret.sh` hozza létre a `grafana-admin` Secretet (`openssl rand -hex 16`, a `--from-env-file=<(printf …)` minta, mint a 0008-ban); meglévőt nem ír felül;
+  - a bootstrap az Application előtt hívja meg, és a Grafana `GF_SECURITY_ADMIN_PASSWORD`-ként, `secretKeyRef`-fel olvassa;
+  - mivel az adatbázis `emptyDir`-en van, a jelszó minden induláskor a Secretből jön. Új jelszó: a Secret törlése, a script újrafuttatása és a pod újraindítása.
+- **Hozzáférés:** `GF_AUTH_ANONYMOUS_ENABLED=false`, `GF_USERS_ALLOW_SIGN_UP=false`. Helyben ellenőrizve, hogy az anonim `/api/search` 401-et ad.
+- **Nincs kifelé irányuló hívás:** `GF_PLUGINS_PREINSTALL_DISABLED=true`, valamint `GF_ANALYTICS_REPORTING_ENABLED`, `GF_ANALYTICS_CHECK_FOR_UPDATES` és `GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES` `false`.
+  - Ellenőrzés: kijárat nélküli `--internal` Docker-hálózaton futtatva a naplóban nem volt kimenő kísérletre utaló hiba.
+  - Ellenpróba ugyanott a kapcsolók nélkül: a `plugin.backgroundinstaller`, a `grafana.update.checker` és a `plugin.angulardetectorsprovider` a grafana.com-ot próbálta elérni (DNS-hiba).
+- **Dashboard** (`uid: koltes`):
+  - `$env` egyedi lista (`dev`, `prod`), így akkor is választható, ha a prod célok `down` állapotban vannak; minden lekérdezés `env="$env"` és `$__rate_interval`;
+  - API-sor: kérés/s státusz szerint, 5xx-arány, p50/p95/p99, célok állapota (`up`);
+  - worker-sor: jobok percenként (outcome, technikai failed, újrapróbált), job-időtartam p50/p95 és a feltöltéstől done-ig eltelt idő p95-ön, sorhossz.
+
+  Ellenőrzés: `tests/test_dashboard.py` (szerkezet, datasource, env-szűrő, kötelező metrikák); a 13 lekérdezés `promtool check rules`-szal, a változók helyettesítése után.
+
 ## Következmények
-- A Prometheus elérése: `kubectl -n monitoring port-forward svc/prometheus 9090:9090`. A README az M5/e-ben kapja meg ezt a részt.
+- Elérés port-forwarddal (Prometheus 9090, Grafana 3000): README, „Megfigyelhetőség”.
 - Ha egy célnak egynél több replikája lesz, a statikus célokat felderítésre kell cserélni.
 - A kivétel lejárata után az `external-images` job újra piros lesz. Addig a Postgres image frissítését figyelni kell.

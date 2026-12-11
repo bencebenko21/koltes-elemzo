@@ -1,0 +1,10 @@
+# Grafana datasource, Gitből provisionálva (SPEC 9.9; docs/decisions/0012). Kézi szerkesztés nincs.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus.monitoring.svc.cluster.local:9090
+    isDefault: true
+    editable: false
