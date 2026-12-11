@@ -1,0 +1,15 @@
+# A worker metrikái (SPEC 9.9): a Prometheus (deploy/monitoring) ezt a nevet scrape-eli.
+# Csak a fürtön belül érhető el; kívülről port-forwarddal.
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker-metrics
+  labels:
+    app.kubernetes.io/name: koltes-worker
+spec:
+  selector:
+    app.kubernetes.io/name: koltes-worker
+  ports:
+    - name: metrics
+      port: 9100
+      targetPort: metrics

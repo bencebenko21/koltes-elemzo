@@ -6,3 +6,4 @@ resources:
   - deployment.yaml
   - service.yaml
   - worker.yaml
+  - worker-metrics-service.yaml

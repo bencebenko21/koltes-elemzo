@@ -68,6 +68,7 @@ Az eszközverziók rögzítettek, és csak legalább 7 napos kiadás használhat
   1. a base image digestjének frissítése egy legalább 7 napos kiadásra (lásd lent);
   2. ha a hiba Python-függőségben van, a függőség frissítése (szintén legalább 7 napos kiadás);
   3. csak ha egyik sem segít: kivétel-javaslat a gazdának, a CVE-vel, az érintett csomaggal és az indoklással.
+- Az első jóváhagyott kivétel (2026-12-11): `.trivyignore.yaml`, csak a külső image-ek vizsgálatára, lejárattal; lásd 0012.
 
 ### Base image-ek digestre rögzítve
 | Image | Tag | Kiadva | Digest (multi-arch index) |

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Helyi kind fürt + Argo CD + a dev és a prod környezet (namespace, Secret, Application). Idempotens: többször is futtatható.
+# Helyi kind fürt + Argo CD + a dev és a prod környezet (namespace, Secret, Application) + megfigyelés.
+# Idempotens: többször is futtatható.
 # Csak a kind-<CLUSTER_NAME> kontextuson dolgozik, más fürthöz nem nyúl.
 # Használat: scripts/bootstrap.sh
 set -euo pipefail
@@ -61,5 +62,10 @@ for env in dev prod; do
   echo "== Application: koltes-$env"
   k apply -f "$root/deploy/argocd/app-$env.yaml"
 done
+
+# 5. Megfigyelés (SPEC 9.9): Prometheus a monitoring namespace-ben, a devet és a prodot is figyeli.
+echo "== namespace és Application: koltes-monitoring"
+k create namespace monitoring --dry-run=client -o yaml | k apply -f -
+k apply -f "$root/deploy/argocd/app-monitoring.yaml"
 
 echo "KÉSZ. Állapot: kubectl --context kind-$CLUSTER_NAME -n argocd get applications"

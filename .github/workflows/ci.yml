@@ -1,4 +1,5 @@
 # CI: teszt, lint, E2E, image build, Trivy és SBOM minden pushra és PR-re; main-en push a GHCR-be és dev-telepítés.
+# A külső image-ek Trivy-vizsgálata külön, nem blokkoló job (external-images).
 # v* tagnél nincs újraépítés: a teszt után a main-en már megépített sha-<SHA> image kap vX.Y.Z címkét,
 # és a prod overlay frissül (docs/decisions/0010).
 # Az action-ök commit SHA-ra rögzítve, a megjegyzésben a verzió és a kiadás napja.
@@ -132,6 +133,19 @@ jobs:
       - name: push (csak main)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker push "$IMAGE"
+
+  # A deploy/ alatti külső image-ek (Postgres, Prometheus, Grafana) Trivy-vizsgálata (SPEC 9.8).
+  # Szándékosan külön, és egy job sem függ tőle: egy külső image-ben utólag megjelent CVE ne állítsa
+  # meg a saját kódunk kiadását; a piros futás jelzi, a javítás a verziócsere (docs/decisions/0012).
+  # Kivételek: .trivyignore.yaml (lejárattal, csak jóváhagyással).
+  external-images:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (2026-07-20)
+      - run: scripts/scan-external-images.sh
 
   # GitOps: a dev overlay image tag-jét a main-re visszacommitolja; az Argo CD innen szinkronizál.
   # Hurokvédelem (SPEC 9.7): GITHUB_TOKEN-es push nem indít workflow-t; paths-ignore; concurrency.

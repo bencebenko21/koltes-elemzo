@@ -1,0 +1,13 @@
+# Trivy-kivételek, CSAK a külső image-ek vizsgálatához (scripts/scan-external-images.sh --ignorefile).
+# A saját app image vizsgálata (ci.yml image és release job) nem használja.
+# Minden kivétel: egy CVE, egy útvonal, lejárati dátum, indoklás. Jóváhagyta: a projekt gazdája,
+# 2026-12-11 (docs/decisions/0012). Lejárat után a vizsgálat újra elbukik, és újra dönteni kell.
+vulnerabilities:
+  - id: CVE-2025-68121
+    paths:
+      - "usr/local/bin/gosu"
+    expired_at: 2027-01-31
+    statement: >-
+      postgres:18.7-trixie gosu (Go 1.24.6 stdlib crypto/tls). A gosu csak jogosultságot ejt el,
+      TLS-t nem használ; a Kubernetesben a pod uid 999-cel fut, így a gosu el sem indul.
+      Javított, legalább 7 napos postgres 18 trixie image 2026-12-11-én nincs.

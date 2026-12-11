@@ -1,5 +1,5 @@
 # Háttér-worker: a PostgreSQL job-sort dolgozza fel (SPEC 3, 9.4). SIGTERM-re a folyamatban lévő job után áll le.
-# A 9100-as metrikaport az M5-ben jön.
+# Metrikák a 9100-as porton (SPEC 9.9); a Prometheus a worker-metrics Service-en át éri el.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -25,6 +25,9 @@ spec:
         - name: worker
           image: ghcr.io/bencebenko21/koltes-elemzo # a tag-et az overlay adja
           command: ["python", "-m", "koltes.worker"]
+          ports:
+            - name: metrics
+              containerPort: 9100
           envFrom:
             - configMapRef:
                 name: db-config

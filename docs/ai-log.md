@@ -727,3 +727,68 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: M5/b (Prometheus, külső image-ek vizsgálata)
+
+**Kérés**
+- Az m5/a után: van-e a `deploy/base` alatt saját `command`/`args` az api-nál és a workernél, és összefér-e a `python -m koltes.api` indítással. A `jq`-t nem telepítjük; a naplóminta Python-egysorossal készül.
+- A main-re léptetés és a bot-commit után az `m5` rebase-e az `origin/main`-re, majd az m5/b terve, aztán a megvalósítása.
+- Kiegészítések az m5/b-hez:
+  1. a scrape-célok teljes DNS-névvel;
+  2. az ADR írja le, hogy a prod worker a `v0.1.0`-val rolling-újraindul, és utána prod E2E fut;
+  3. a dev `db-0` újraindulásának oka.
+- `.trivyignore`-t ne vezessek be (jóváhagyás nélkül), az engedélyeket ne szélesítsem; a pusht és a léptetést a felhasználó végzi.
+
+**Eredmény**
+- **Az m5/a indítása a fürtben:**
+  - az `api` konténernek nincs saját `command`/`args`-a, az image CMD-jét futtatja; ez a régi és az új image-nél is helyes;
+  - a `worker` `command`-ja `python -m koltes.worker` (változatlan), a `migrate` initContainer-é `alembic upgrade head`;
+  - az `API_HOST=0.0.0.0` az image `ENV`-jéből jön.
+
+  Main `ci` `48856788277`: minden job zöld; bot-commit `4e8df87 deploy(dev): sha-32fbe54`. A dev `Synced Healthy 4e8df87`, az api és a worker a `sha-32fbe54…` image-dzsel fut, 0 újraindulással, JSON-naplóval („Uvicorn running on http://0.0.0.0:8000”).
+- **A dev `db-0` újraindulása** (`restartCount` 2): a Docker Desktop leállása volt.
+  - `lastState.terminated`: `Unknown`, exit 255, `finishedAt` 2026-12-11T19:04:54Z;
+  - a kind node-konténer (`koltes-control-plane`) előző futása 2026-12-10T20:29:24Z-kor ért véget, és 2026-12-11T19:04:52Z-kor indult újra (Docker `RestartCount` 0, tehát nem a Docker indította újra hiba miatt);
+  - a `docker info` szerint Docker Desktop; a WSL 2026-12-11-én 20:04:37 (helyi idő) óta fut;
+  - a Postgres előző naplója: „received smart shutdown request” 2026-12-10 20:29:21 UTC, majd rendezett leállás;
+  - a prod `db-0` ugyanekkor indult újra (1).
+
+  A korábbi újraindulás (a `lastState.startedAt` 2026-12-10T19:35:43Z) okát a Kubernetes már nem tárolja.
+- **Prometheus:**
+  - `deploy/monitoring/` (`prometheus.yaml`, `prometheus/prometheus.yml`, `kustomization.yaml` `configMapGenerator`-ral);
+  - image `prom/prometheus:v3.16.0@sha256:e0498764…` (GitHub: 2026-11-05; a v3.13.6 nincs a Docker Hubon);
+  - PVC 2Gi, 7 nap / 1500 MB megőrzés, `Recreate`;
+  - uid/gid/`fsGroup` 65534, `automountServiceAccountToken: false`;
+  - statikus célok `….svc.cluster.local` névvel, `env` és `namespace` címkével.
+- `deploy/base/worker.yaml`: `containerPort: 9100`; új `deploy/base/worker-metrics-service.yaml`.
+- `deploy/argocd/app-monitoring.yaml` (`ServerSideApply=true`); a bootstrap 5. lépése; a `versions.env` `PROMETHEUS_*` soraira a `tests/test_deploy_versions.py`.
+- `scripts/scan-external-images.sh` és a `ci.yml` `external-images` jobja (nem blokkoló, egy job sem függ tőle).
+- **A Postgres image kritikus CVE-je** (CVE-2025-68121, a `gosu` Go 1.24.6 stdlibje, `crypto/tls`, javítva az 1.24.13-ban):
+  - a `18.7-trixie` (2026-11-26) a legfrissebb 18-as trixie tag, javított image nincs;
+  - megálltam és megkérdeztem; a felhasználó a szűk, lejáró kivételt választotta;
+  - `.trivyignore.yaml`: egy CVE, egy útvonal (`usr/local/bin/gosu`), lejárat 2027-01-31; csak a külső image-ek scriptje használja.
+- ADR 0012; a 0009-ben hivatkozás az első jóváhagyott kivételre.
+
+**Hibák**
+- A pytest első futása leállt („Nincs elérhető PostgreSQL”), mert a Compose-stack közben le volt állítva; a `docker compose up -d --wait db` után lefutott.
+
+**Ellenőrzés**
+- `uv run --env-file .env pytest -q`: 159 passed; ruff rendben; `gitleaks git`: no leaks found; `bash -n` a két scriptre.
+- `promtool check config` (`docker run` a rögzített image-ből): SUCCESS.
+- `docker run --read-only --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges`, névvel ellátott kötettel: „Prometheus Server is Ready.”, a `/prometheus` alatt `wal`, `chunks_head`, `lock`.
+- `kubectl kustomize` (`monitoring`, dev, prod): rendben. `kubectl apply --dry-run=server`: a monitoring erőforrásai és az Application létrejönnének, a deven és a prodon a `worker-metrics` is. A `monitoring` namespace-t a bootstrap parancsával létrehoztam (üres).
+- `kubectl diff -k deploy/overlays/prod`: valódi változás csak a worker pod-sablonjának 9100-as portja és az új `worker-metrics` Service; a többi eltérés az Argo tracking-annotációja.
+- `scripts/scan-external-images.sh`:
+  - a kivétel előtt exit 1 (a Postgres `gosu` CRITICAL: 1; a Prometheus 0);
+  - a kivétellel: „OK 2 külső image”;
+  - ellenpróba: más útvonallal és lejárt dátummal (`2026-12-01`) a kivétel nem hat, exit 1.
+- A `ci.yml` YAML-ként betölthető (pyyaml), a jobok listája helyes.
+- Nem ellenőriztem:
+  - az Argo szinkronját a merge előtt (az Argo a main-ről olvas);
+  - az `external-images` jobot a GitHubon;
+  - a Prometheus futását a fürtben.
+
+  Ezek a léptetés után jönnek: bootstrap, `Synced Healthy`, targets, a prod worker újraindulása, prod E2E.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

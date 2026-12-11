@@ -1,0 +1,24 @@
+# Megfigyelés (SPEC 9.9; docs/decisions/0012): egy példány a dev és a prod megfigyelésére.
+# Ugyanazok a beállítások, mint a koltes-dev/prod-nál; a ServerSideApply a nagy
+# dashboard-ConfigMap miatt kell (a kliensoldali apply annotációja nem fér el).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: koltes-monitoring
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/bencebenko21/koltes-elemzo.git
+    targetRevision: main
+    path: deploy/monitoring
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
