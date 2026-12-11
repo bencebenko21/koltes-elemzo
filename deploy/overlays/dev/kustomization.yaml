@@ -6,4 +6,4 @@ resources:
   - ../../base
 images:
   - name: ghcr.io/bencebenko21/koltes-elemzo
-    newTag: sha-32fbe54d480c6e04140aff8e9a89f58b4ee70ad3
+    newTag: sha-ac291835451388ba04de1923a905b67b3bfa61b6
