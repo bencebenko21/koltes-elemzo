@@ -1112,3 +1112,56 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: M6/b (a worker leállítása feldolgozás közben: SIGKILL és SIGTERM-es kontroll)
+
+**Kérés**
+- Az m6 ág rebase-e az `origin/main`-re (az e2 után), az ai-log ütközés feloldásával.
+- A mérés előtt hipotézis: a job állapota, az újrapróbálás, az `attempts` és a duplikáció-szűrés a kill után.
+- Bizonyítani, hogy a job a SIGKILL pillanatában `processing` volt, és hogy nincs elveszett vagy duplikált tétel (`db-stats` előtte és utána).
+- SIGTERM-es kontroll, az időpontokkal a (b) SLI hatásához. Más kísérlet közben nem fut.
+
+**Eredmény**
+- **Rebase:** az `origin/main` `04b0c5f`-re. Az ai-log ütközésnél mindkét bejegyzés megmaradt.
+- **Hipotézis:** a mérés előtt került a `docs/evidence/m6-recovery.md` 1. részébe.
+- **Mérés a deven:** a dev a `04b0c5f`-re (`sha-543b3de`) szinkronizálása után. Előtte egy 24 000 soros fájllal mértem: 0,68 mp/job. Mindkét futásban 10 ilyen fájl ment fel.
+- **SIGKILL (22:38:59.722Z):**
+  - a job előtte és utána is `processing`, `attempts=1`, ugyanazzal a `started_at`-tel;
+  - a konténer `Error`/137, 1 mp múlva újraindult;
+  - a 9 másik job 2–7 mp alatt kész;
+  - 22:39:59.939Z-kor „1 visszasorolva”, 22:40:00.524Z-kor `done`, `attempts=2`;
+  - minden job 24 000 tétel, 24 000 különböző sorszám; uploads +10, transactions +240 000;
+  - a régi adatok ellenőrzőösszege változatlan, ismétlődő pár 0;
+  - az újrafeltöltésre 200, ugyanaz az `id`.
+- **SIGTERM (22:45:39.135Z):**
+  - a job befejeződött (`done`, `attempts=1`), visszasorolás nem volt;
+  - a konténer `Completed`/0, de 12 mp múlva indult újra (kubelet backoff, mert 10 percen belül a második újraindulás volt);
+  - a 9 várakozó job 14–19 mp alatt kész; a tételek és a régi adatok rendben.
+- **(b) SLI:**
+  - SIGKILL-futás: 9/10 (a megölt job 61,37 mp);
+  - SIGTERM-futás: 10/10;
+  - a Prometheus rule-idősora a SIGKILL után kb. 0,9 (égés kb. 2), később az 5 perces ablak mellékhatásaként rövid ideig 0, a SIGTERM-futásnál 1,0.
+- Egyik futásban sem indult újra a prod worker.
+
+**Hibák**
+- **A tervbeli `pkill -9 -f koltes.worker` a prod workert is eltalálta volna** (ugyanazon a node-on fut). Helyette `crictl`-lel csak a dev worker konténerének PID-jét öltem meg, a `cmdline` ellenőrzése után.
+- **Az első Prometheus-lekérdezésem a jövőbe nyúlt** (`end` > most), ezért a SIGTERM-ablak számai értelmetlenek voltak. Az `increase` ráadásul nem egész számot ad. Nem használtam fel:
+  - a pontos számokat a DB `created_at`-jéből és a worker-napló `done` időbélyegéből számoltam;
+  - a rule-idősort 22:52:54Z-kor, csak múltbeli időpontokra kérdeztem le újra.
+- **Az evidence első változatában** a SIGTERM utáni konténer-blokkba kézzel rossz prod sort írtam (START 22:45:51Z), zavaros magyarázattal. A commit előtt mindkét konténer-blokkot a nyers kimenetre cseréltem.
+- **A WSL helyi órája** a SIGTERM-futásban egy sornál kb. 0,3 mp-et ugrott (`feltöltve` 39.322Z a 39.135Z-s kill előtt). Az idővonal a DB órájára és a worker-naplóra épül; ezt az evidence leírja.
+- **Nem jelezte előre a hipotézis:** a 12 mp-es újraindulási várakozást a SIGTERM után.
+- **Elveszett megfigyelés:** a SIGTERM-futás első jobjának megfigyelése nem jutott el a Prometheushoz, mert a folyamat 3 ms-mal a `done` után kilépett.
+
+**Ellenőrzés**
+- A kísérletek parancsai és nyers kimenetei: `docs/evidence/m6-recovery.md` 1. rész.
+- Mindkét futás előtt és után `scripts/db-stats.sh dev`, a régi adatok ellenőrzőösszege, az ismétlődő párok száma és jobonként a tételszám.
+- `kubectl get pod` restartCount (dev és prod), `kubectl logs` és `--previous`.
+- A Prometheus rule-idősora; a dev Argo a végén `Synced Healthy` a `04b0c5f`-en.
+- A port-forwardjaimat a végén leállítottam.
+- **Tesztfeltöltések a devre:**
+  - 1 mérő- és 20 kísérleti feltöltés, generált adattal;
+  - 1 újrafeltöltés a duplikáció-szűrés ellenőrzésére, ez nem hozott létre új sort.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
