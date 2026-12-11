@@ -936,3 +936,29 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-11: CI-javítás (a check-monitoring.sh image-lehúzása újrapróbálkozik)
+
+**Kérés**
+- A PR CI `test` jobja kétszer is elbukott a `check-monitoring.sh`-ban a Docker Hub átmeneti hibái miatt: egyszer 500-as válasz, egyszer az `auth.docker.io` tokenkérésének időtúllépése.
+- A pull legfeljebb 4-szer próbálkozzon, növekvő várakozással; a `docker run` csak sikeres pull után fusson; a promtool-hibát ne ismételje.
+- Maradjon a rögzített digest; ne legyen új jogosultság, külső szolgáltatás vagy tükör. Kipróbálni elrontott pull-lal és valódi promtool-hibával. Külön commit.
+
+**Eredmény**
+- `scripts/check-monitoring.sh`:
+  - `pull_image`: `docker pull` legfeljebb 4-szer, a próbálkozások között 5, 15 és 30 mp; minden hibánál egy sor a stderr-re, a 4. után „HIBA: … 4 próbálkozás után sem sikerült.”, exit 1;
+  - a `docker run` `--pull never` kapcsolót kapott, így maga nem húz image-et. A promtool-lépések egyszer futnak.
+- A digest, a jogosultságok és a CI-workflow nem változott.
+
+**Hibák**
+- Nem volt.
+
+**Ellenőrzés** (egy teszt-shimmel a `PATH` elején: ez a megadott számú `docker pull`-t „500 Internal Server Error (szimulált)” hibával elrontja, minden más hívást a valódi dockernek ad tovább, és naplózza az alparancsokat):
+1. 2 hibás pull, utána siker: „sikertelen (1.) … 5 mp”, „(2.) … 15 mp”; mind a három promtool-lépés SUCCESS; exit 0, 22 mp; hívások: 3 pull, 3 run.
+2. Minden pull hibás: három „sikertelen” sor (5, 15, 30 mp), majd „HIBA: … 4 próbálkozás után sem sikerült.”; exit 1, 50 mp; hívások: 4 pull, 0 run.
+3. Valódi promtool-hiba (a `rules_test.yml` egyik várt értéke ideiglenesen 0,9): `check config` SUCCESS, `test rules` FAILED; exit 1; hívások: 1 pull, 2 run, nincs újrapróbálkozás. A fájl visszaállítva (`git diff` üres), a script utána exit 0.
+- `bash -n`, `gitleaks git`.
+- Nem ellenőriztem: a GitHub-futást (push után).
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
