@@ -1649,3 +1649,52 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: Mintafájlok a kézi teszthez (examples/)
+**Kérés**
+- `examples/minta.csv`: kb. 20–30 fiktív, érvényes sor, több kategóriával.
+- `examples/hibas.csv`: szándékosan hibás, a hibaág kipróbálásához.
+- Feltöltés helyben (Compose) a valódi API-n. Igazolandó: az elsőből `done` és értelmes riport, a másodikból `failed`, érthető hibával.
+- A README „Használat” részében hivatkozás, a `/tmp/minta.csv`-s példa cseréje, ahol egyszerűbb.
+- Csak dokumentáció és mintafájl, kód nem változik. Külön ág, a push és a léptetés a felhasználóé.
+
+**Eredmény**
+- **`examples/minta.csv`:** 26 sor, 2026 november és december.
+  - Benne van mind a 7 szabálykategória és az `egyéb`; egy idézőjeles mező vesszővel; egy pozitív visszatérítés.
+  - Eredmény `done`. A riport 2026-11-re: bevétel 465000.00, kiadás 290955.50, nettó 174044.50; 2026-12-re: 477990.00, 259870.00, 218120.00; 8 kategória.
+- **`examples/hibas.csv`:** 1 helyes és 7 hibás sor. Eredmény `failed`, 7 hibaüzenet a 3–9. sorhoz:
+  - nem létező nap;
+  - üres leírás;
+  - tizedesvessző;
+  - 0 összeg;
+  - 3 tizedesjegy;
+  - `/`-es dátum;
+  - szöveges összeg.
+
+  A riportja `409` („a feltöltés állapota failed, nem done”).
+- **README:**
+  - a „Futtatás helyben” mintája a két fájlt tölti fel;
+  - új „Mintafájlok” pont, a várt eredménnyel;
+  - megjegyzés a részszöveges kategorizálásról;
+  - a „Használat a fürtben” mintája az `examples/minta.csv`-t és a `hibas.csv`-t használja;
+  - a `/tmp/minta.csv` kikerült a README-ből.
+  - Az M7 evidence korábbi `/tmp/minta.csv`-s sorai maradtak, mert a lefuttatott parancsot rögzítik.
+
+**Hibák**
+- A minta első változatában két leírás a részszöveges egyezés miatt rossz kategóriába került:
+  - a „Könyvesbolt” a „bolt” miatt `élelmiszer` lett volna;
+  - az „Internet előfizetés” a „fizetés” miatt `jövedelem` lett (a feltöltött riportban a jövedelem 458010 volt 465000 helyett).
+- A minta szövegét javítottam („Könyvesház”, „Internet havidíj”). A kód és a szabályfájl nem változott; a jelenséget a README leírja.
+
+**Ellenőrzés**
+- **Helyben, Compose** (`docker compose build && docker compose up -d --wait`):
+  - feltöltés, állapot, riport mindkét fájlra;
+  - a `minta.csv` riportja havonta és kategóriánként egyezik egy független Python-számítással (csv, a szabályfájl, Decimal): egyezik.
+- **A README új parancsai szó szerint:**
+  - helyben a meglévő azonosítókat adják vissza (duplikáció);
+  - a dev ellen (port-forward): `done`, riport 200, illetve `failed`, 7 hiba, riport 409.
+- `git diff --stat`: csak `README.md`, `docs/ai-log.md` és az `examples/` változott.
+- A teljes pytest, a ruff és a gitleaks eredménye: lent a válaszban.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

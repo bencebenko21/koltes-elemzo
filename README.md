@@ -39,14 +39,18 @@ uv run --env-file .env python -m koltes.worker              # worker (másik ter
 ```
 - Fejlesztéshez újratöltéssel: `uv run --env-file .env uvicorn koltes.api:app --reload` (a uvicorn saját, nem JSON naplójával).
 - Metrikák: `curl localhost:8000/metrics` (API) és `curl localhost:9100/metrics` (worker). A naplósorok JSON-ok; a mezők és a metrikák leírása: `docs/decisions/0011`.
-Kipróbálás (az oldal a `/` címen egy feltöltő űrlap is). A mintafájl a `/tmp`-be kerül, nem a repóba:
+Kipróbálás a repó mintafájljaival (az oldal a `/` címen egy feltöltő űrlap is):
 ```bash
-printf 'date,description,amount\n2026-12-01,Fizetés,450000\n2026-12-02,Bolt,-12345.50\n' > /tmp/minta.csv
-curl -F file=@/tmp/minta.csv localhost:8000/api/uploads     # 202 {"id": "...", "status": "queued"}
+curl -F file=@examples/minta.csv localhost:8000/api/uploads # 202 {"id": "...", "status": "queued"}
+curl -F file=@examples/hibas.csv localhost:8000/api/uploads # 202; a worker után failed
 curl localhost:8000/api/uploads/<id>                        # állapot és soronkénti hibák
 curl localhost:8000/api/uploads/<id>/report                 # havi összesítő (csak done állapotban)
 curl localhost:8000/health/ready                            # 200, ha az adatbázis elérhető, különben 503
 ```
+- **Mintafájlok** ([examples/](examples/)), fiktív adat:
+  - [`minta.csv`](examples/minta.csv): 26 érvényes sor, 2026 november és december, mind a 7 szabálykategória és az `egyéb`. Eredménye `done`, a riport két hónapot és 8 kategóriát mutat (2026-11: bevétel 465000.00, kiadás 290955.50).
+  - [`hibas.csv`](examples/hibas.csv): 1 helyes és 7 hibás sor. Eredménye `failed`, a 3–9. sorhoz egy-egy hibaüzenettel: nem létező nap, üres leírás, tizedesvessző, 0 összeg, 3 tizedesjegy, rossz dátumforma, szöveges összeg. A riportja `409`.
+- **A kategorizálás részszöveg alapján működik** ([rules/categories.toml](rules/categories.toml)), ezért például az „előfizetés” leírás a „fizetés” kulcsszó miatt `jövedelem` lenne. A minta ezért „Internet havidíj”-at használ.
 - Azonos tartalmú fájl újrafeltöltése: `200` a meglévő azonosítóval (technikai hiba után `202`, újra a sorban).
 - 1 MiB feletti fájl: `413`; hiányzó fájl: `400`.
 
@@ -153,9 +157,9 @@ Ingress nincs (SPEC 9.7): minden szolgáltatás `kubectl port-forward`-dal érhe
 
 Minta-feltöltés a dev ellen (a dev API port-forwardja mellett), saját kérés-azonosítóval:
 ```bash
-printf 'date,description,amount\n2026-12-01,Fizetés,450000\n2026-12-02,Bolt,-12345.50\n' > /tmp/minta.csv
-curl -s -H 'X-Request-ID: readme-minta-1' -F file=@/tmp/minta.csv localhost:8000/api/uploads
+curl -s -H 'X-Request-ID: readme-minta-1' -F file=@examples/minta.csv localhost:8000/api/uploads
 # {"id":"<id>","status":"queued"}   (azonos tartalom újrafeltöltése: 200 a meglévő azonosítóval)
+curl -s -F file=@examples/hibas.csv localhost:8000/api/uploads   # a hibaág: failed, soronkénti hibákkal (lásd: Futtatás helyben)
 curl -s localhost:8000/api/uploads/<id>          # status: done (vagy failed, soronkénti hibákkal)
 curl -s localhost:8000/api/uploads/<id>/report   # havi összesítő, csak done állapotban
 ```
