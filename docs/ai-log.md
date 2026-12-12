@@ -1584,8 +1584,16 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
   5. A felhasználói megjegyzések: hivatkozás az ai-log szakaszaira; 1 kitöltött, M2/d.
 - **A felhasználó kérésére, a commit előtt:**
   - az 1. részbe egy mondat került: a felhasználó közlése szerint a terveket és a diffeket egy külön Claude-beszélgetésben tanácsadóként is átnézte, de a döntéseket, a jóváhagyást, és minden pusht, léptetést és tagelést ő végezte;
-  - a szakmai ellenőrzés táblája „Ki” oszlopot kapott az ai-log szerinti forrással: felhasználó, asszisztens → felhasználó, asszisztens; az egyik sornál: „az ai-log nem rögzíti”;
-  - „tanácsadói felülvizsgálat” jelölés nincs: a felhasználó megadása szerint a táblázat egyik sora sem onnan jött.
+  - a szakmai ellenőrzés táblája „Ki” oszlopot kapott.
+- **A „Ki” oszlop története:**
+  - Az `f5ddcfa`-ban az ai-log szerinti forrás állt, „tanácsadói felülvizsgálat” jelölés nélkül. Erre a felhasználó „Egyik sem” választ adott.
+  - Ezt a felhasználó utána pontosította, mert a „egyik sor sem onnan jött” nem pontos. A beosztása:
+    - **tanácsadói felülvizsgálat → a felhasználó döntött:** Trivy-kivétel, `--allow-prod`, 7 napos verziók, a friss klónos próba sorrendje;
+    - **közös:** az `or vector(0)`, vagyis a dashboard-hiba;
+    - **asszisztens:** `pkill`, `|| true`, a ki nem próbált állítások (`selfHeal`, „riaszt”), a korai „kész” jelzések;
+    - **felhasználó:** `httpx2`.
+  - A tábla és a jelmagyarázat e szerint javítva.
+  - A „nem ellenőrzött állítás” sor korábbi „az ai-log nem rögzíti” értéke „asszisztens” lett.
 - **README:**
   - a „Leadandók” táblában az AI-használati dokumentum ✅;
   - a pontozási tábla 10. sora a dokumentumra hivatkozik;

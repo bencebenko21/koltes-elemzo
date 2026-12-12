@@ -27,23 +27,24 @@ A felhasználó nem ír kódot, de minden változtatást átnéz.
 ## 2. A szakmai ellenőrzés
 Az ai-logban rögzített esetek, amikor a felhasználó kérése vagy döntése alakította a megoldást, vagy egy ellenőrzés kiszűrt egy hibát.
 
-A „Ki” oszlop az ai-log szerint:
-- **felhasználó:** a kérés, a feltétel vagy az észrevétel tőle jött;
-- **asszisztens → felhasználó:** az asszisztens jelezte, a felhasználó döntött;
-- **asszisztens:** az asszisztens saját ellenőrzése.
+A „Ki” oszlop a felhasználó 2026-12-12-i megadása szerint, az ai-loggal összevetve:
+- **tanácsadói felülvizsgálat → felhasználó:** a fogás a felhasználó külön tanácsadói beszélgetéséből jött, a döntést ő hozta;
+- **közös:** a felhasználó megadása szerint közös fogás;
+- **asszisztens:** az asszisztens saját ellenőrzése;
+- **felhasználó:** a kérés tőle jött.
 
 | Eset | Mi történt | Ki | Bejegyzés |
 |---|---|---|---|
-| ellátási lánc | Action-ök és image-ek commit SHA-ra, illetve digestre rögzítve, csak legalább 7 napos kiadás (a túl friss `setup-uv` v10.4.2 helyett v10.4.1) | felhasználó (kérés) | M1/b, M3/b, M5/b |
-| új függőség hitelessége | a `httpx2` csomag eredetét a commit előtt ellenőriztük a Starlette forrásában és dokumentációjában | felhasználó (kérés) | M1/a |
-| Trivy-kivétel | a Postgres image kritikus CVE-jénél az asszisztens megállt és kérdezett. A felhasználó egy szűk, lejáró kivételt választott: egy CVE, egy útvonal, 2027-01-31-ig, csak a külső image-ek vizsgálatában. | asszisztens → felhasználó | M5/b |
-| dashboard-hiba | az 5xx-panel „No data” hibája a felhasználó képernyőképén látszott. A javítás mellé teszt került, amely minden hányados-panelen megköveteli az `or vector(0)`-t. | felhasználó: az ő képén látszott, a javítást ő kérte | M5/e1 |
-| prod-védelem | a felhasználó feltétele: a `db-restore.sh` a prodot `--allow-prod` nélkül visszautasítja. Ez hozzá lett adva és tesztelve. | felhasználó (feltétel) | M6/c |
-| kockázatos parancs | a tervezett `pkill -9 -f koltes.worker` a prod workert is leállította volna, mert egy node-on futnak. Helyette csak a dev konténer PID-je, a `cmdline` ellenőrzése után. | asszisztens, a végrehajtás előtt | M6/b |
+| ellátási lánc | Action-ök és image-ek commit SHA-ra, illetve digestre rögzítve, csak legalább 7 napos kiadás (a túl friss `setup-uv` v10.4.2 helyett v10.4.1) | tanácsadói felülvizsgálat → felhasználó | M1/b, M3/b, M5/b |
+| új függőség hitelessége | a `httpx2` csomag eredetét a commit előtt ellenőriztük a Starlette forrásában és dokumentációjában | felhasználó | M1/a |
+| Trivy-kivétel | a Postgres image kritikus CVE-jénél az asszisztens megállt és kérdezett. A felhasználó egy szűk, lejáró kivételt választott: egy CVE, egy útvonal, 2027-01-31-ig, csak a külső image-ek vizsgálatában. | tanácsadói felülvizsgálat → felhasználó | M5/b |
+| dashboard-hiba | az 5xx-panel „No data” hibája a felhasználó képernyőképén látszott. A javítás mellé teszt került, amely minden hányados-panelen megköveteli az `or vector(0)`-t. | közös | M5/e1 |
+| prod-védelem | a felhasználó feltétele: a `db-restore.sh` a prodot `--allow-prod` nélkül visszautasítja. Ez hozzá lett adva és tesztelve. | tanácsadói felülvizsgálat → felhasználó | M6/c |
+| kockázatos parancs | a tervezett `pkill -9 -f koltes.worker` a prod workert is leállította volna, mert egy node-on futnak. Helyette csak a dev konténer PID-je, a `cmdline` ellenőrzése után. | asszisztens | M6/b |
 | elnyelt hiba | a mentés-script `\|\| true`-ja elnyelt egy 60 mp-es időtúllépést, és „OK”-t írt ki. Javítva, a hibás mentés törölve. | asszisztens | M6/a |
-| nem ellenőrzött állítás | a „`selfHeal` magától visszaállítja” és az „SLO riaszt” mondatok nem voltak kipróbálva. Pontosítva: nincs kipróbálva, illetve nincs riasztás. | az ai-log nem rögzíti | M6/d, M6/e |
-| előre jelzett állapot | a felhasználó kétszer jelezte késznek a CI-t és a bot-commitot, amikor még nem volt kész. Az asszisztens ellenőrizte, és megvárta. | asszisztens (ellenőrzés) | M5/b léptetés után, M6/d |
-| reprodukálhatóság | a friss klónos próba öt eltérést talált a README-ben. Mind javítva, és új klónból újrafuttatva. | felhasználó kérte a próbát, az asszisztens futtatta | M7/d, M7/d2, M7/d3 |
+| nem ellenőrzött állítás | a „`selfHeal` magától visszaállítja” és az „SLO riaszt” mondatok nem voltak kipróbálva. Pontosítva: nincs kipróbálva, illetve nincs riasztás. | asszisztens | M6/d, M6/e |
+| előre jelzett állapot | a felhasználó kétszer jelezte késznek a CI-t és a bot-commitot, amikor még nem volt kész. Az asszisztens ellenőrizte, és megvárta. | asszisztens | M5/b léptetés után, M6/d |
+| reprodukálhatóság | a friss klónos próba öt eltérést talált a README-ben. Mind javítva, és új klónból újrafuttatva. | tanácsadói felülvizsgálat → felhasználó (a próba sorrendje: képernyőképek, mentések, Docker Hub, csak utána a romboló előkészítés); a próbát az asszisztens futtatta | M7/d, M7/d2, M7/d3 |
 
 ## 3. Amiben az AI tévedett
 Az ai-log „Hibák” szakaszai alapján csoportosítva. Mindegyiket a commit előtt vagy a következő szeletben javítottuk.
