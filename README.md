@@ -280,7 +280,7 @@ A feladatkiírás leadandói (a SPEC 8. fejezete és a rövid AI-használati dok
 |---|---|---|
 | forrás és telepítési konfiguráció | ✅ | `src/`, `migrations/`, `rules/`, `Dockerfile`, `compose.yaml`, `deploy/`, `scripts/`, `.github/workflows/` |
 | README: működés és reprodukció | ☐ a friss klónos próba hátravan (M7) | ez a fájl |
-| architektúra- és döntési dokumentáció | ☐ az `architecture.md` hátravan (M7); a döntések megvannak | [docs/decisions/](docs/decisions/) (0001–0014) |
+| architektúra- és döntési dokumentáció | ✅ | [docs/architecture.md](docs/architecture.md), [docs/decisions/](docs/decisions/) (0001–0014) |
 | az automata ellenőrzések bizonyítéka | ✅ | lásd a pontozási táblát (3., 4. sor) |
 | megfigyelhetőségi eredmények (képernyőképek, SLO-mérés) | ✅ | [M5](docs/evidence/m5-observability.md) 3. és 5. rész, [képernyőkép](docs/evidence/m5-dashboard.png), [m5-loadtest/](docs/evidence/m5-loadtest/), [M6](docs/evidence/m6-recovery.md) 2. rész ([képernyőkép a worker kiesése alatt](docs/evidence/m6-dashboard-worker-kieses.png)) |
 | kipróbált helyreállítási eljárás | ✅ | [M6](docs/evidence/m6-recovery.md), [Helyreállítás](#helyreállítás), [M4](docs/evidence/m4-release-rollback.md) 4. rész |
@@ -297,7 +297,7 @@ A feladatkiírás leadandói (a SPEC 8. fejezete és a rövid AI-használati dok
 ### Pontozási szempontok és bizonyítékok (60 pont)
 | Szempont (pont) | Bizonyíték | Gyenge pont |
 |---|---|---|
-| 1. skálázott, értelmes rendszer és architektúra (5) | API és worker külön, PostgreSQL-alapú job-sor `SKIP LOCKED`-dal (`tests/test_jobs.py`: `test_claim_skips_locked_rows`, `test_claim_single_job_only_once`), duplikáció-szűrés hash alapján; [0006](docs/decisions/0006-postgres-sqlalchemy-alembic.md), [0007](docs/decisions/0007-api-worker-compose.md) | az `architecture.md` hátravan (M7); mindenből 1 replika fut, több worker egyidejű futása csak integrációs teszttel igazolt, a fürtben nem |
+| 1. skálázott, értelmes rendszer és architektúra (5) | API és worker külön, PostgreSQL-alapú job-sor `SKIP LOCKED`-dal (`tests/test_jobs.py`: `test_claim_skips_locked_rows`, `test_claim_single_job_only_once`), duplikáció-szűrés hash alapján; [architecture.md](docs/architecture.md), [0006](docs/decisions/0006-postgres-sqlalchemy-alembic.md), [0007](docs/decisions/0007-api-worker-compose.md) | mindenből 1 replika fut, több worker egyidejű futása csak integrációs teszttel igazolt, a fürtben nem |
 | 2. reprodukálható helyi környezet és tiszta repó (5) | [Előfeltételek](#előfeltételek), [Telepítés](#telepítés-és-ellenőrzés), `scripts/check-tools.sh`, `scripts/versions.env` (rögzített verziók, checksum), `.env.example`, `.gitignore` | a friss klónos próba hátravan (M7) |
 | 3. automata tesztek és CI (9) | 165 teszt (unit és integrációs, valódi PostgreSQL) és 3 E2E-folyamat; `ci` → `test` (pytest, ruff, promtool), `e2e`; [M2](docs/evidence/m2-kubernetes.md) 1–2. rész, [M3](docs/evidence/m3-security.md) 1. rész | a promtool-ellenőrzésnek (`scripts/check-monitoring.sh`) nincs külön bizonyítékfájlja, csak az [ai-log](docs/ai-log.md) M5/b–d1 bejegyzései |
 | 4. artifact-kezelés, biztonsági vizsgálat, SBOM, titokkezelés (7) | GHCR image `sha-<SHA>` és `vX.Y.Z` taggel (azonos digest); `ci` → `image`: Trivy (kritikus, javítható hibánál bukik), Syft SBOM artifact; `external-images`; `secrets` (gitleaks); checksummal ellenőrzött eszközök; generált Kubernetes Secretek; [M3](docs/evidence/m3-security.md), [minta-SBOM](docs/evidence/m3-sbom.spdx.json), [0009](docs/decisions/0009-titokkezeles-es-biztonsagi-vizsgalat.md) | a Trivy bukását helyben mutattuk meg (régi alap-image, exit 1, [M3](docs/evidence/m3-security.md) 4. rész), CI-futásban nem |
@@ -309,5 +309,6 @@ A feladatkiírás leadandói (a SPEC 8. fejezete és a rövid AI-használati dok
 | 10. az AI-támogatott munkafolyamat szakmai ellenőrzése (4) | [docs/ai-log.md](docs/ai-log.md): minden szeletnél kérés, eredmény, hibák, ellenőrzés; [CLAUDE.md](CLAUDE.md) munkaszabályai | az `ai-hasznalat.md` hátravan (M7) |
 
 ## Dokumentáció
+- Architektúra: [docs/architecture.md](docs/architecture.md)
 - Döntések: [docs/decisions/](docs/decisions/)
 - AI-napló: [docs/ai-log.md](docs/ai-log.md)

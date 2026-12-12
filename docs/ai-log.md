@@ -1507,3 +1507,37 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M7/b (docs/architecture.md)
+**Kérés**
+- Az M7-tervben elfogadott vázlat szerinti architektúra-dokumentum.
+- Rövid, az ADR-ekre épül, új tartalmat nem talál ki.
+- A monitoring-vakfolt is kerüljön az ismert korlátok közé.
+
+**Eredmény**
+- **`docs/architecture.md`, nyolc rész:**
+  1. Cél és határok.
+  2. Komponensek és adatfolyam (Mermaid-ábra).
+  3. A job életciklusa (állapotábra).
+  4. Szállítási lánc (CI és GitOps, ábra).
+  5. Környezetek (namespace-tábla).
+  6. Biztonság, megfigyelhetőség, helyreállítás.
+  7. Ismert korlátok, köztük a monitoring-vakfolt.
+  8. ADR-tábla, soronként egy mondat.
+- **README:**
+  - a „Leadandók” táblában az architektúra ✅;
+  - a pontozási tábla 1. sora a dokumentumra hivatkozik;
+  - a „Dokumentáció” részben link.
+
+**Hibák**
+- Az első változat szerint a job-sor azért van adatbázisban, mert „a feltöltés és a job egy tranzakcióban jön létre”. A 0006 indoklása más: a SPEC előírja, eggyel kevesebb a szolgáltatás, és a feltöltés sora egyben a job. Javítva.
+
+**Ellenőrzés**
+- A dokumentum 36 linkje létező fájlra mutat.
+- Az állítások forrása:
+  - a `drop: ["ALL"]`, a `runAsNonRoot`, a `readOnlyRootFilesystem` és a próbák a `deploy/base`-ből, grep-pel;
+  - a job-sor indoklása a 0006-ból.
+- **A Mermaid-ábrák kirajzolását helyben nem ellenőriztem:** nincs hozzá eszköz, és újat nem telepítettem. A push után a GitHubon kell megnézni.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
