@@ -442,6 +442,29 @@ idő (UTC)  sli_b    burn_b   sli_a    burn_a   up_worker
 - **Az (a) SLI (`sli_a`)** a teljes ablakban 1,000, az égés 0. 10:29:15Z előtt nincs sorozat, mert a gépi forgalmon kívül nem volt kérés. A végén NaN, mert a terhelés után nincs ilyen kérés.
 - **A `sli_b` NaN** az elején és a végén: az ablakban nem volt lezárt job (0/0).
 
+### Grafana-képernyőkép
+A felhasználó készítette, `env=dev`, 2026-12-12 10:27:00 – 10:46:30 UTC:
+
+![Dashboard a worker kiesése alatt](m6-dashboard-worker-kieses.png)
+
+Összevetés a fenti adatokkal:
+- **SLO-sor:**
+  - (a) 100,00% és 0,00%; (b) 86,26% és 274,81%.
+  - A (b) a dashboard teljes időtartományára (`$__range`, 19,5 perc) vonatkozik, nem a terhelés 760 mp-es ablakára. Ezért tér el a 0,859-től és a 2,81-től; a DB-ből számolt 0,863-mal összhangban van.
+  - A (b) idősora kb. 10:35 és 10:37:30 között kb. 66%, ahogy a rule-idősor fent.
+- **Kérés/s:** a `202` kb. 0,2/s 10:29 és 10:41 között, a kiesés alatt is. Az API a worker nélkül is fogadott.
+- **Monitoring-vakfolt.** A worker-sor paneljeinek adatát maga a worker adja. Ahol hiba volt, ott nincs adat, vagy félrevezető:
+  - **Sorhossz (queued jobok):** kb. 10:33 és 10:34:45 között **nincs adat**, mert a gauge-ot a worker adja. Ami előtte és utána látszik, mind 0.
+    - Prometheus-lekérdezés: a `koltes_jobs_queued{env="dev"}`-nek 10:32:45Z és 10:34:30Z között nincs mintája, és az új pod első mintája (10:34:45Z) már 0.
+    - A felgyűlt kb. 24 jobot a panel tehát egyszer sem mutatja.
+  - **Jobok percenként és Job-időtartam:** ugyanebben a sávban szakadás.
+  - **A „feltöltéstől done-ig p95” vonal kb. 1 mp a visszaállás után is, a 18 késő job nem látszik rajta.**
+    - Az új pod első mintájában (10:34:45Z) a `koltes_job_completion_seconds_bucket{outcome="done",le="+Inf"}` már 26 volt, benne a 18 késő job.
+    - A `rate` a sorozat kezdő értékét nem számolja (ugyanaz a hatás, mint a rule-idősornál).
+    - Lekérdezve (`[1m]`, 15 mp-es lépés): 10:35 és 10:36:45 között 0,95 mp.
+  - **Célok állapota (up):** a worker `up`, mert a panel az utolsó értéket mutatja (`lastNotNull`). A 10:32:45–10:34:30-as `down` itt nem látszik, a fenti `up_worker` sorozatban igen.
+- **Következtetés:** a worker kiesése a dashboardon a hiányzó adatból és a (b) SLI-ből látszik. A sorhossz-panelből nem látszik. Ez ismert korlát, a README „Ismert korlátok” része írja le.
+
 ### Összevetés a hipotézissel
 **Teljesült:**
 - a (b) SLI a cél alatt (0,859, becsülve 0,85–0,9);
