@@ -1568,3 +1568,40 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M7/c (docs/ai-hasznalat.md)
+**Kérés**
+- Rövid AI-használati dokumentum, az M7-tervben elfogadott vázlat szerint.
+- Csak az ai-logban rögzített tényekre épül, és a felhasználó nevében nem ír semmit.
+- A felhasználói megjegyzések szakaszaira hivatkozik.
+
+**Eredmény**
+- **`docs/ai-hasznalat.md`, öt rész:**
+  1. Munkarend: a CLAUDE.md szabályai, és mi marad a felhasználónál.
+  2. A szakmai ellenőrzés: 10 eset táblában, bejegyzés-hivatkozással.
+  3. Amiben az AI tévedett: a „Hibák” szakaszok négy csoportban, 3 + 10 + 7 + 5 bejegyzés, mindegyik felsorolva. Külön szerepel két eset: amit az ellenőrzés sem szűrt ki, és amit a gépi jóváhagyás állított meg.
+  4. Hogyan ellenőriztük.
+  5. A felhasználói megjegyzések: hivatkozás az ai-log szakaszaira; 1 kitöltött, M2/d.
+- **A felhasználó kérésére, a commit előtt:**
+  - az 1. részbe egy mondat került: a felhasználó közlése szerint a terveket és a diffeket egy külön Claude-beszélgetésben tanácsadóként is átnézte, de a döntéseket, a jóváhagyást, és minden pusht, léptetést és tagelést ő végezte;
+  - a szakmai ellenőrzés táblája „Ki” oszlopot kapott az ai-log szerinti forrással: felhasználó, asszisztens → felhasználó, asszisztens; az egyik sornál: „az ai-log nem rögzíti”;
+  - „tanácsadói felülvizsgálat” jelölés nincs: a felhasználó megadása szerint a táblázat egyik sora sem onnan jött.
+- **README:**
+  - a „Leadandók” táblában az AI-használati dokumentum ✅;
+  - a pontozási tábla 10. sora a dokumentumra hivatkozik;
+  - a „Dokumentáció” részben link.
+
+**Hibák**
+- Az első változat a titokszabályt bővebben írta le, mint ahogy a CLAUDE.md és az ai-log rögzíti („naplóba vagy a chatbe”, „DB-jelszó”). A forrás szerinti szövegre javítva: a CLAUDE.md szabálya, és a felhasználó kiterjesztése az Argo CD és a Grafana jelszavára (M1/c1, M5/c).
+
+**Ellenőrzés**
+- A „Hibák” szakaszokat és a kitöltött megjegyzéseket Python-szkript gyűjtötte ki az ai-logból: 1 kitöltött.
+- A dokumentum minden bejegyzés-hivatkozásához van ilyen című ai-log-bejegyzés (szkriptes egyeztetés).
+- A linkek léteznek.
+- A szakmai ellenőrzés táblájának esetei egyenként visszakeresve az ai-logban:
+  - a `--allow-prod` (M6/c), az `or vector(0)` (M5/e1) és a Trivy-kivétel (M5/b) kérésként;
+  - a 7 napos verziók (M1/b);
+  - a `httpx2` (M1/a).
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

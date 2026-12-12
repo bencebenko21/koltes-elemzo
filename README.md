@@ -285,7 +285,7 @@ A feladatkiírás leadandói (a SPEC 8. fejezete és a rövid AI-használati dok
 | megfigyelhetőségi eredmények (képernyőképek, SLO-mérés) | ✅ | [M5](docs/evidence/m5-observability.md) 3. és 5. rész, [képernyőkép](docs/evidence/m5-dashboard.png), [m5-loadtest/](docs/evidence/m5-loadtest/), [M6](docs/evidence/m6-recovery.md) 2. rész ([képernyőkép a worker kiesése alatt](docs/evidence/m6-dashboard-worker-kieses.png)) |
 | kipróbált helyreállítási eljárás | ✅ | [M6](docs/evidence/m6-recovery.md), [Helyreállítás](#helyreállítás), [M4](docs/evidence/m4-release-rollback.md) 4. rész |
 | AI-napló | ✅ | [docs/ai-log.md](docs/ai-log.md) |
-| rövid AI-használati dokumentum | ☐ hátravan (M7) | `docs/ai-hasznalat.md` |
+| rövid AI-használati dokumentum | ✅ | [docs/ai-hasznalat.md](docs/ai-hasznalat.md) |
 
 **Kötelező feltételek**
 | Feltétel | Állapot | Bizonyíték |
@@ -306,9 +306,10 @@ A feladatkiírás leadandói (a SPEC 8. fejezete és a rövid AI-használati dok
 | 7. IaC és konfigurációs döntések (5) | `scripts/bootstrap.sh` (kind, Argo CD, namespace-ek, Secretek, Applicationök; idempotens újrafuttatás az [ai-log](docs/ai-log.md) M5/b léptetés utáni bejegyzésében), `scripts/versions.env`; [0004](docs/decisions/0004-kind-bootstrap-nem-terraform.md) (miért nem Terraform) | a nulláról futás a friss klónos próbával lesz bizonyítva (M7) |
 | 8. metrikák, logolás, dashboard, SLI/SLO (7) | Prometheus-metrikák, JSON-napló `request_id`/`job_id`-vel, Grafana-dashboard Gitben, két SLO recording rule-lal; 35 perces terheléses mérés; [M5](docs/evidence/m5-observability.md) 3–5. rész, [m5-loadtest/](docs/evidence/m5-loadtest/), [0011](docs/decisions/0011-metrikak-es-json-naplo.md)–[0013](docs/decisions/0013-slo-sli-meres.md) | az M5-ös képernyőkép az 5xx-panel javítása előtti („No data”); monitoring-vakfolt a worker kiesésekor és riasztás nincs ([Ismert korlátok](#ismert-korlátok)) |
 | 9. megbízhatóság és helyreállás bizonyítéka (4) | worker SIGKILL/SIGTERM, SLO-romlás workerkiesésnél, TRUNCATE és visszatöltés mentésből, hibás verzió és `git revert`; [M6](docs/evidence/m6-recovery.md), [0014](docs/decisions/0014-helyreallitas.md) | a romboló visszatöltés csak a deven futott (a prodon csak mentés és `--verify-only`); ütemezett mentés nincs |
-| 10. az AI-támogatott munkafolyamat szakmai ellenőrzése (4) | [docs/ai-log.md](docs/ai-log.md): minden szeletnél kérés, eredmény, hibák, ellenőrzés; [CLAUDE.md](CLAUDE.md) munkaszabályai | az `ai-hasznalat.md` hátravan (M7) |
+| 10. az AI-támogatott munkafolyamat szakmai ellenőrzése (4) | [docs/ai-hasznalat.md](docs/ai-hasznalat.md) (munkarend, a szakmai ellenőrzés esetei, az AI hibái csoportosítva); [docs/ai-log.md](docs/ai-log.md): minden szeletnél kérés, eredmény, hibák, ellenőrzés; [CLAUDE.md](CLAUDE.md) munkaszabályai | a felhasználói megjegyzés-szakaszokból 1 kitöltött (a felhasználó tölti ki) |
 
 ## Dokumentáció
 - Architektúra: [docs/architecture.md](docs/architecture.md)
 - Döntések: [docs/decisions/](docs/decisions/)
+- AI-használat: [docs/ai-hasznalat.md](docs/ai-hasznalat.md)
 - AI-napló: [docs/ai-log.md](docs/ai-log.md)
