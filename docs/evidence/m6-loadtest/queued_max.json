@@ -1,0 +1,19 @@
+{
+  "query": "max(max_over_time(koltes_jobs_queued{env=\"dev\"}[760s]))",
+  "time": 1797072070.4699357,
+  "response": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [
+        {
+          "metric": {},
+          "value": [
+            1797072070.47,
+            "0"
+          ]
+        }
+      ]
+    }
+  }
+}

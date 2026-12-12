@@ -1165,3 +1165,52 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M6/b2 (a (b) SLO negatív bizonyítéka: 2 perces worker-kiesés terhelés alatt)
+
+**Kérés**
+- Rögzíteni:
+  - a szüneteltetés pontos módját és idejét;
+  - a worker leállítását és visszaállítását (UTC);
+  - a rule-idősor nyers kimenetét 15 mp-es lépéssel;
+  - a (b) SLI-t a teljes 12 perces ablakra, és hogy az (a) SLI változatlan.
+- A végén a `koltes-dev` visszaállítása a Gitből, ellenőrzéssel.
+- A Grafana-képernyőmentés UTC-ablaka.
+- Az ADR-be: a worker-összeomlás a 60 mp-es visszasorolás miatt legalább egy jobot a 30 mp fölé visz.
+
+**Eredmény**
+- **Hipotézis:** a mérés előtt került az evidence 2. részébe.
+- **Futás:** `lt-jkd5y8`, 10:28:30Z–10:40:25Z terhelés, ablak 10:41:10Z-ig (`[760s]`), 144 feltöltés, mind `202`.
+  - 10:31:29Z: Argo-szünet (JSON-patch, `automated` törölve).
+  - 10:32:29.5Z: worker scale 0; 10:32:30.3Z-kor a pod megszűnt.
+  - 10:34:29.9Z: scale 1; 10:34:30Z-kor ready.
+- **(b) SLI az ablakra:** 0,859, a hibakeret-égés 2,81. Pontosan, a DB-ből és a naplóból: 18 késő job, (131 − 18) / 131 = 0,863.
+- **(a) SLI:** 1,0, 5xx 0.
+- **Állapotok:** minden job `attempts=1`; visszasorolás és technikai hiba nincs.
+- **Visszaállítás:** 10:41:21Z `kubectl apply -f deploy/argocd/app-dev.yaml`. 10:41:29Z-kor `automated` `{prune, selfHeal}` és `Synced Healthy`; az élő `spec` mezőről mezőre azonos a Gittel.
+- **A rule-idősor nyers JSON-ja:** `docs/evidence/m6-loadtest/rules-range-15s.json`, a táblázat az evidence-ben.
+- **Grafana-ablak:** 2026-12-12 10:27:00–10:46:30 UTC, közvetlen hivatkozással.
+- **ADR 0014** (új, állapota „folyamatban”): worker-összeomlás, hatás a (b) SLO-ra (a kért megfigyeléssel), kísérleti módszer, Argo-szünet.
+
+**Hibák**
+- **A hipotézis eltérései:**
+  - 18 rossz esemény a becsült kb. 15 helyett;
+  - a rule-idősor csak 2,75 percig volt a cél alatt, nem 5 percig. Az ok: az új pod számlálója 0-ról indult, és a `rate` a kezdő értéket nem számolja. Ezt az evidence és a 0014 leírja.
+- **A `queued_max` 0 a terheléses összesítőben félrevezető:** a gauge-ot a kiesett worker adná. Leírtam.
+- **A WSL helyi órája** a vezérlő naplójában egyszer kb. 0,4 mp-et ugrott vissza.
+- **Elrontott összevetés:** a Git–élő `spec` összevetés első parancsát elrontottam (a YAML-oldalra `x` került); újrafuttattam helyesen.
+- **Rossz hivatkozás:** az evidence első változatában a 409-es jelenséget tévesen az M6/b-hez kötöttem; az M5/e2-re javítottam.
+- **Nem ellenőrizhető:** a kiesés előtti jobok pontos idejét nem tudtam igazolni, mert a régi pod naplója a scale 0-val elveszett.
+- **Nem rögzítettem** az Argo állapotát a kiesés alatt, csak utána.
+- **Előzmény:** reggel 10:22:22Z-kor a Docker Desktop újraindult; a podok `Unknown`/255-tel álltak le, és maguktól visszajöttek. Futás előtt minden `Synced Healthy` és `up` volt.
+
+**Ellenőrzés**
+- `docs/evidence/m6-loadtest/summary.json` és a Prometheus nyers válaszai.
+- A rule-idősor 10:46:52Z-kor, csak múltbeli időpontokra.
+- A DB `created_at`-je és az új worker naplója a jobonkénti időkhöz.
+- Az Application `spec`-je és állapota a visszaállítás után.
+- A port-forwardok a script végén leálltak; a sajátomat (19091) leállítottam.
+- **Nem próbáltam ki:** a `selfHeal` működését szándékos eltéréssel.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

@@ -238,3 +238,218 @@ Mind a 6 pont teljesült, cáfolat nincs.
 A SIGTERM-es kontroll is a várt módon zárult: a job befejeződött, visszasorolás nem volt. Egy eltérés a hipotézishez képest: a konténer újraindulása 12 mp-et várt, ezt a hipotézis nem jelezte előre.
 
 **Mérési megjegyzés:** a kísérleti script `feltöltve` sorának helyi időbélyege (22:45:39.322Z) kb. 0,3 mp-cel későbbi, mint a közvetlenül utána mért kill-időpont (22:45:39.135Z). A helyi (WSL) óra itt nem volt monoton. Az idővonal ezért az adatbázis órájára (`clock_timestamp`, `created_at`, `started_at`) és a worker-naplóra épül; ezek egymással összhangban vannak (a kill 39.135Z, a SIGTERM a naplóban 39.196Z).
+
+## 2. A (b) SLO negatív bizonyítéka: a worker 2 percig nem fut (M6/b2), 2026-12-12
+
+### Hipotézis (a mérés előtt)
+- **Mi történik:** a terhelés (0,2 feltöltés/s, 12 perc) a 4. percben kezdődő 2 perces worker-kiesésen keresztül fut. Közben az API fogad (`202`), a jobok `queued` állapotban várnak.
+- **A worker visszajötte után:**
+  - a sor néhány mp alatt kiürül, mert egy kis job kb. 10–100 ms;
+  - nincs visszasorolás, mert a scale 0 SIGTERM-et küld, és a worker befejezi a folyamatban lévő jobot;
+  - minden job `done` vagy validálási `failed` lesz, ahogy szántuk.
+- **A (b) SLI-re hatás:**
+  - „Rossz” lesz minden helyes job, amelyet a kiesés alatt vagy kevéssel előtte töltöttek fel, és a worker visszajötte után több mint 30 mp-cel a feltöltése után végez. Ez durván a kiesés első 90 mp-ében és a pod indulása alatt feltöltött helyes jobok: kb. (90 + indulás) × 0,2 × 0,8 ≈ 15 darab.
+  - A teljes ablakban kb. 12 × 60 × 0,2 × 0,8 ≈ 115 helyes job van, így a (b) SLI kb. 0,85–0,9 lesz. Ez a 0,95-ös cél alatt van, a hibakeret-égés kb. 2–3.
+  - A rule-idősor (`ratio_rate5m`) a worker visszajötte után esik, majd 5 perc múlva, a rossz események kiesésével visszaáll 1-re.
+- **Az (a) SLI változatlan, 1,0:** az API a worker nélkül is kiszolgál, 5xx nem keletkezik.
+- **Cáfolat:**
+  - a (b) SLI a 0,95-ös cél fölött marad;
+  - az (a) SLI 1 alatt;
+  - elveszett vagy `failed` (technikai) job;
+  - az Argo a szünet alatt visszaállítja a worker replikaszámát.
+
+### Előzmény
+- **Újraindulás reggel:** 2026-12-12T10:22:22Z-kor a Docker Desktop újraindult (a kind node konténere ekkor indult). A dev podjai `Unknown`/255-tel álltak le, és 10:22:39Z–10:23:32Z között újraindultak.
+- **Állapot a futás előtt (10:27:59Z):**
+  - a `koltes-dev` `Synced Healthy` volt a `04b0c5f`-en;
+  - a sorban nem volt `queued` vagy `processing` job;
+  - mind az öt Prometheus-target `up`.
+
+### Lépések és időpontok (UTC)
+A vezérlő script naplója:
+```
+2026-12-12T10:28:29.120Z vezérlő indul
+2026-12-12T10:31:29.576Z Argo szünet: kubectl -n argocd patch application koltes-dev --type json -p '[{"op":"remove","path":"/spec/syncPolicy/automated"}]'
+application.argoproj.io/koltes-dev patched
+2026-12-12T10:31:29.208Z syncPolicy utána: {"syncOptions":["CreateNamespace=true"]}
+2026-12-12T10:32:29.526Z worker leállítása: kubectl -n dev scale deploy/worker --replicas=0
+deployment.apps/worker scaled
+pod/worker-65c67ff4b7-b6cxp condition met
+2026-12-12T10:32:30.312Z worker pod megszűnt; replicas=0
+2026-12-12T10:34:29.924Z worker visszaállítása: kubectl -n dev scale deploy/worker --replicas=1
+deployment.apps/worker scaled
+Waiting for deployment "worker" rollout to finish: 0 of 1 updated replicas are available...
+deployment "worker" successfully rolled out
+2026-12-12T10:34:30.798Z worker ready: worker-65c67ff4b7-rbngc 2026-12-12T10:34:30Z
+2026-12-12T10:34:30.868Z Argo a szünet alatt: Synced Healthy replicas={"syncOptions":["CreateNamespace=true"]}
+2026-12-12T10:41:10.881Z loadtest vége, kilépési kód 0
+2026-12-12T10:41:10.884Z kész
+```
+- **Szüneteltetés:** a `koltes-dev` `spec.syncPolicy.automated` mezőjét JSON-patch törölte. Ezzel az automatikus szinkron és a `selfHeal` kikapcsolt; a `syncOptions` maradt, a Git nem változott.
+- **A worker kiesése:**
+  - Leállítás: `kubectl -n dev scale deploy/worker --replicas=0`, 10:32:29.5Z. A pod 10:32:30.3Z-kor megszűnt; a SIGTERM-re a worker azonnal kilépett, mert nem volt folyamatban job.
+  - Visszaállítás: `--replicas=1`, 10:34:29.9Z. Az új pod (`worker-65c67ff4b7-rbngc`) 10:34:30Z-kor indult.
+  - A kiesés kb. 2 perc volt.
+- **A helyi óra ugrása:** a második és a harmadik sor sorrendje fordított (10:31:29.576Z, majd 10:31:29.208Z). A helyi (WSL) óra itt kb. 0,4 mp-et ugrott vissza, ahogy az M6/b-ben is. A lépések sorrendje a napló sorrendje.
+- **Az Argo a szünet alatt:** a worker visszaállítása után (10:34:30.868Z) `Synced Healthy`, `automated` nélkül, és nem állította vissza a 0 replikát. A kiesés alatti Argo-állapotot nem rögzítettem.
+
+### A visszaállítás a Gitből
+10:41:21Z-kor, a terhelés ablakának vége (10:41:10Z) után:
+```
+$ kubectl apply -f deploy/argocd/app-dev.yaml
+application.argoproj.io/koltes-dev configured
+
+$ kubectl -n argocd get application koltes-dev -o jsonpath='{.spec.syncPolicy}'     # 10:41:29Z
+{"automated":{"prune":true,"selfHeal":true},"syncOptions":["CreateNamespace=true"]}
+koltes-dev   Synced   Healthy   04b0c5ff690d076421bd15400da9970f1f81edd1
+api      1     1
+worker   1     1
+```
+- Az élő Application `spec`-je mezőről mezőre megegyezik a `deploy/argocd/app-dev.yaml`-lal (Python-összevetés: `élő spec = Git`).
+- A `selfHeal` és az automatikus szinkron a beállítás szintjén visszakapcsolt; működés közben (szándékos eltéréssel) nem próbáltam ki.
+
+### Eredmény a teljes ablakra
+A `scripts/loadtest.sh` összesítője (`docs/evidence/m6-loadtest/summary.json`):
+- **Ablak:** 10:28:30.46Z – 10:41:10.47Z, `[760s]`.
+- **Forgalom:** 144 feltöltés, mind `202`; a végállapotok 131 `done` és 13 validálási `failed`, eltérés a szándékolttól 0.
+
+| SLI (Prometheus, az ablakra) | érték | cél | hibakeret-felhasználás |
+|---|---|---|---|
+| (a) nem 5xx | **1,0** (5xx: 0, 143,9 kérés) | 0,99 | 0 |
+| (b) `done` 30 mp-en belül | **0,859** (113,7 / 132,4) | 0,95 | **2,81** |
+
+- **A (b) SLO erre az ablakra elbukik, az (a) változatlan.** Ez a kísérlet célja: a (b) SLI-t valóban mozgatja a worker kiesése.
+- **Egyéb értékek:**
+  - `jobs_retried` 0, `jobs_failed_technical` 0;
+  - `job_completion_done_p95` 93 mp;
+  - `targets_up_min` 0: a worker targetje a kiesés alatt `down` volt.
+- **A `queued_max` 0 itt félrevezető.** A sorhossz-gauge-ot a worker adja, és a kiesés alatt nem volt mit lekérni. Az új worker a felgyűlt sort az első gauge-frissítés és scrape előtt feldolgozta.
+
+**Pontosan, a DB-ből és az új worker naplójából:**
+```
+állapotok (status, attempts, failure_kind): {('done', '1', ''): 131, ('failed', '1', 'validation'): 13}
+az új worker (10:34:30-tól) által lezárt jobok: 96; a régi worker naplója a pod törlésével elveszett
+  ebből done: 88, >30 mp: 18; validálási failed: 8
+  feltöltéstől done-ig (mp), a 30 mp felettiek: 120.7 115.7 110.7 105.8 100.8 95.8 90.8 85.8 80.8 75.8 70.8 65.9 60.9 55.9 50.9 45.9 40.9 31.0
+  legkorábbi/legkésőbbi >30 mp-es feltöltés: 2026-12-12T10:32:30.464646Z / 2026-12-12T10:34:00.464494Z
+  done ≤30 mp az új workernél: 70
+```
+- Mind a 144 feltöltés `attempts=1`. Visszasorolás és technikai hiba nem volt.
+- **A 18 rossz esemény:** a 10:32:30.46Z és 10:34:00.46Z között feltöltött helyes jobok, vagyis a kiesés első kb. 90 mp-ében érkezettek. Ezek mind 30 mp-nél később lettek `done`.
+- **A pontos SLI** a 131 `done` jobra: (131 − 18) / 131 = **0,863**. Ez a kiesés előtt lezárt 43 jobot 30 mp-en belülinek veszi.
+  - A régi pod naplója a scale 0 miatt a poddal együtt elveszett, ezért ezt közvetlenül nem igazoltam.
+  - A Prometheus ablakszámítása (0,859) ezzel összhangban van; a kis eltérés az `increase` extrapolációja.
+
+### A rule-idősor, 15 mp-es lépéssel
+Nyers JSON: `docs/evidence/m6-loadtest/rules-range-15s.json` (10:27:00Z – 10:46:30Z, 10:46:52Z-kor lekérdezve). Táblázatban:
+```
+idő (UTC)  sli_b    burn_b   sli_a    burn_a   up_worker
+10:27:00     NaN      NaN        -        -    1.000
+10:27:15     NaN      NaN        -        -    1.000
+10:27:30     NaN      NaN        -        -    1.000
+10:27:45     NaN      NaN        -        -    1.000
+10:28:00     NaN      NaN        -        -    1.000
+10:28:15     NaN      NaN        -        -    1.000
+10:28:30     NaN      NaN        -        -    1.000
+10:28:45     NaN      NaN        -        -    1.000
+10:29:00   1.000    0.000        -        -    1.000
+10:29:15   1.000    0.000    1.000    0.000    1.000
+10:29:30   1.000    0.000    1.000    0.000    1.000
+10:29:45   1.000    0.000    1.000    0.000    1.000
+10:30:00   1.000    0.000    1.000    0.000    1.000
+10:30:15   1.000    0.000    1.000    0.000    1.000
+10:30:30   1.000    0.000    1.000    0.000    1.000
+10:30:45   1.000    0.000    1.000    0.000    1.000
+10:31:00   1.000    0.000    1.000    0.000    1.000
+10:31:15   1.000    0.000    1.000    0.000    1.000
+10:31:30   1.000    0.000    1.000    0.000    1.000
+10:31:45   1.000    0.000    1.000    0.000    1.000
+10:32:00   1.000    0.000    1.000    0.000    1.000
+10:32:15   1.000    0.000    1.000    0.000    1.000
+10:32:30   1.000    0.000    1.000    0.000    1.000
+10:32:45   1.000    0.000    1.000    0.000    0.000
+10:33:00   1.000    0.000    1.000    0.000    0.000
+10:33:15   1.000    0.000    1.000    0.000    0.000
+10:33:30   1.000    0.000    1.000    0.000    0.000
+10:33:45   1.000    0.000    1.000    0.000    0.000
+10:34:00   1.000    0.000    1.000    0.000    0.000
+10:34:15   1.000    0.000    1.000    0.000    0.000
+10:34:30   1.000    0.000    1.000    0.000    0.000
+10:34:45   1.000    0.000    1.000    0.000    1.000
+10:35:00   0.667    6.667    1.000    0.000    1.000
+10:35:15   0.667    6.667    1.000    0.000    1.000
+10:35:30   0.667    6.667    1.000    0.000    1.000
+10:35:45   0.660    6.792    1.000    0.000    1.000
+10:36:00   0.667    6.667    1.000    0.000    1.000
+10:36:15   0.660    6.792    1.000    0.000    1.000
+10:36:30   0.654    6.923    1.000    0.000    1.000
+10:36:45   0.660    6.792    1.000    0.000    1.000
+10:37:00   0.660    6.792    1.000    0.000    1.000
+10:37:15   0.667    6.667    1.000    0.000    1.000
+10:37:30   0.667    6.667    1.000    0.000    1.000
+10:37:45   1.000    0.000    1.000    0.000    1.000
+10:38:00   1.000    0.000    1.000    0.000    1.000
+10:38:15   1.000    0.000    1.000    0.000    1.000
+10:38:30   1.000    0.000    1.000    0.000    1.000
+10:38:45   1.000    0.000    1.000    0.000    1.000
+10:39:00   1.000    0.000    1.000    0.000    1.000
+10:39:15   1.000    0.000    1.000    0.000    1.000
+10:39:30   1.000    0.000    1.000    0.000    1.000
+10:39:45   1.000    0.000    1.000    0.000    1.000
+10:40:00   1.000    0.000    1.000    0.000    1.000
+10:40:15   1.000    0.000    1.000    0.000    1.000
+10:40:30   1.000    0.000    1.000    0.000    1.000
+10:40:45   1.000    0.000    1.000    0.000    1.000
+10:41:00   1.000    0.000    1.000    0.000    1.000
+10:41:15   1.000    0.000    1.000    0.000    1.000
+10:41:30   1.000    0.000    1.000    0.000    1.000
+10:41:45   1.000    0.000    1.000    0.000    1.000
+10:42:00   1.000    0.000    1.000    0.000    1.000
+10:42:15   1.000    0.000    1.000    0.000    1.000
+10:42:30   1.000    0.000    1.000    0.000    1.000
+10:42:45   1.000    0.000    1.000    0.000    1.000
+10:43:00   1.000    0.000    1.000    0.000    1.000
+10:43:15   1.000    0.000    1.000    0.000    1.000
+10:43:30   1.000    0.000    1.000    0.000    1.000
+10:43:45   1.000    0.000    1.000    0.000    1.000
+10:44:00   1.000    0.000    1.000    0.000    1.000
+10:44:15   1.000    0.000    1.000    0.000    1.000
+10:44:30   1.000    0.000    1.000    0.000    1.000
+10:44:45   1.000    0.000    1.000    0.000    1.000
+10:45:00   1.000    0.000    1.000    0.000    1.000
+10:45:15   1.000    0.000    1.000    0.000    1.000
+10:45:30     NaN      NaN    1.000    0.000    1.000
+10:45:45     NaN      NaN      NaN      NaN    1.000
+10:46:00     NaN      NaN      NaN      NaN    1.000
+10:46:15     NaN      NaN      NaN      NaN    1.000
+10:46:30     NaN      NaN      NaN      NaN    1.000
+```
+Így olvasható:
+- **`up_worker`:** 10:32:45Z és 10:34:30Z között 0, ez a kiesés.
+- **A (b) SLI (`sli_b`)** 10:35:00Z-tól 0,654–0,667, a hibakeret-égés kb. 6,7. Ez az első scrape a visszajött workertől, amelyben a 18 késő `done` megjelenik.
+- **10:37:45Z-kor már 1,0, nem 5 perccel később, ahogy a hipotézis várta.** A worker új podban indult, a számlálói 0-ról.
+  - Az első mintájában a 18 rossz esemény már benne volt.
+  - Amíg a régi pod utolsó mintája az 5 perces ablakban volt (kb. 10:37:30Z-ig), a `rate` a nullázódást látta és számolt vele.
+  - Utána az ablakban csak az új sorozat mintái maradtak, és a `rate` a sorozat kezdő értékét nem számolja.
+  - A rule-idősor tehát a romlás tartamát alábecsüli. A teljes ablakra számolt SLI (0,859) helyes, mert abban a régi minták is benne vannak.
+  - Ugyanez a `rate`-tulajdonság magyarázta az M5/e2-ben a prod 409-es sorozat 0 értékét ([m5-observability.md](m5-observability.md), 5. rész).
+- **Az (a) SLI (`sli_a`)** a teljes ablakban 1,000, az égés 0. 10:29:15Z előtt nincs sorozat, mert a gépi forgalmon kívül nem volt kérés. A végén NaN, mert a terhelés után nincs ilyen kérés.
+- **A `sli_b` NaN** az elején és a végén: az ablakban nem volt lezárt job (0/0).
+
+### Összevetés a hipotézissel
+**Teljesült:**
+- a (b) SLI a cél alatt (0,859, becsülve 0,85–0,9);
+- az (a) SLI 1,0;
+- nincs elveszett, visszasorolt vagy technikai hibás job;
+- az Argo a szünet alatt nem állította vissza a replikát.
+
+**Eltérések:**
+- **18 rossz esemény, nem kb. 15:** a becslés a pod indulását nem számolta pontosan.
+- **A rule-idősor kb. 2,75 percig volt a cél alatt, nem 5 percig.** Az okot fent írtam le.
+
+### Grafana-képernyőmentés
+- **Ablak:** 2026-12-12 **10:27:00 – 10:46:30 UTC**, `$env` = `dev`. Ebben benne van a terhelés előtti szakasz, a kiesés, a romlás és a helyreállás.
+- **Közvetlen hivatkozás:** `http://localhost:3000/d/koltes/kolteselemzo?var-env=dev&from=1797071220000&to=1797072390000&timezone=utc`
+- **Az SLO-sor stat-paneljei** a kiválasztott időtartamra (`$__range`) számolnak.
+  - A 10:27:00–10:46:30 ablakban ugyanazokat a jobokat látják, mint a mérés, mert az ablakon kívül nem volt feldolgozás.
+  - A mérési ablak pontosan: 10:28:30–10:41:10 UTC (`from=1797071310000&to=1797072070000`).

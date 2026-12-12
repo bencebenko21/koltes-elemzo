@@ -1,0 +1,19 @@
+{
+  "query": "histogram_quantile(0.95, sum by (le) (increase(koltes_job_completion_seconds_bucket{env=\"dev\",outcome=\"done\"}[760s])))",
+  "time": 1797072070.4699357,
+  "response": {
+    "status": "success",
+    "data": {
+      "resultType": "vector",
+      "result": [
+        {
+          "metric": {},
+          "value": [
+            1797072070.47,
+            "92.99999999999991"
+          ]
+        }
+      ]
+    }
+  }
+}

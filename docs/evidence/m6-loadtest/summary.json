@@ -1,0 +1,37 @@
+{
+  "run": "lt-jkd5y8",
+  "env": "dev",
+  "start": "2026-12-12T10:28:30.461483+00:00",
+  "end_load": "2026-12-12T10:40:25.469936+00:00",
+  "end_window": "2026-12-12T10:41:10.469936+00:00",
+  "window": "760s",
+  "rate_per_s": 0.2,
+  "uploads_sent": 144,
+  "max_schedule_lag_s": 0.0,
+  "http_codes": {
+    "202": 144
+  },
+  "final_states": {
+    "done": 131,
+    "failed": 13
+  },
+  "valid_invalid_mismatch": 0,
+  "prometheus": {
+    "sli_a_availability": 1.0,
+    "error_budget_a": 0.0,
+    "sli_b_done_within_30s": 0.859375,
+    "error_budget_b": 2.8124999999999973,
+    "requests_total": 143.89333333333335,
+    "requests_5xx": 0.0,
+    "jobs_done_within_30s": 113.74149659863946,
+    "jobs_done": 132.35374149659864,
+    "jobs_validation_failed": 13.252642176870747,
+    "jobs_failed_technical": 0.0,
+    "jobs_retried": 0.0,
+    "http_p95_seconds": 0.023166666666666665,
+    "job_completion_done_p95_seconds": 92.99999999999991,
+    "job_duration_p95_seconds": 0.04783928571428572,
+    "queued_max": 0.0,
+    "targets_up_min": 0.0
+  }
+}
