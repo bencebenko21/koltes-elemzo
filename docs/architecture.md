@@ -14,7 +14,7 @@ Rövid áttekintés a rendszerről. A részletek és az indoklások a [döntése
 ## 2. Komponensek és adatfolyam
 ```mermaid
 flowchart LR
-  K[Kliens: curl / HTML-űrlap] -->|POST /api/uploads| A[API<br/>FastAPI, uvicorn]
+  K[Kliens: böngésző a / oldalon,<br/>vagy curl] -->|POST /api/uploads| A[API<br/>FastAPI, uvicorn]
   K -->|GET állapot, riport| A
   A -->|feltöltés + job: queued| D[(PostgreSQL<br/>uploads, transactions)]
   W[Worker] -->|SELECT … FOR UPDATE SKIP LOCKED| D
@@ -27,6 +27,11 @@ flowchart LR
 - **API** (`src/koltes/api.py`): fogadja a fájlt (legfeljebb 1 MiB), kiszámolja a SHA-256 hash-t, és feltöltést hoz létre `queued` állapotban.
   - Ugyanazt a tartalmat nem veszi fel kétszer: `200` jön a meglévő azonosítóval.
   - A fájl tartalma `BYTEA`-ként az adatbázisba kerül, külön fájltároló nincs.
+- **Webes felület** (`src/koltes/static/index.html`): egyetlen statikus HTML-fájl beágyazott CSS-sel és JS-sel, keretrendszer nélkül.
+  - Az API csomagadatként szolgálja ki a `/`-en, CSP-fejléccel.
+  - A böngészőből ugyanazokat a végpontokat hívja, mint a curl: feltöltés, állapot, riport.
+  - A felhasználói szöveg csak `textContent`-tel kerül az oldalra.
+  - Lásd [0015](decisions/0015-webes-felulet.md).
 - **Worker** (`src/koltes/worker.py`): másodpercenként kérdezi le a sort.
   - Felvesz egy jobot, validál, kategorizál, és elmenti a tételeket.
   - Bármelyik hibás sornál az egész feltöltés `failed` lesz, soronkénti hibákkal.
@@ -143,3 +148,4 @@ flowchart LR
 | [0012](decisions/0012-prometheus-monitoring.md) | Prometheus és Grafana Helm nélkül; a külső image-ek vizsgálata |
 | [0013](decisions/0013-slo-sli-meres.md) | SLO-k, SLI-definíciók, mérés, hibakeret |
 | [0014](decisions/0014-helyreallitas.md) | helyreállítás: worker-összeomlás, mentés és visszaállítás, hibás verzió |
+| [0015](decisions/0015-webes-felulet.md) | webes felület a kézi teszthez: egyetlen statikus HTML-fájl, CSP |

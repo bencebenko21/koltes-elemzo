@@ -1752,3 +1752,53 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: w/c (`v0.4.0` a prodon, ellenőrzés, dokumentáció)
+**Kérés**
+- **A prod ellenőrzése:**
+  - Argo `Synced/Healthy`;
+  - a `/health/live` commit mezője;
+  - `GET /` a CSP-fejléccel;
+  - prod E2E;
+  - megvannak-e a jelölő feltöltések.
+- Utána a README, az `architecture.md`, a `web-felulet.md` evidence és az ai-log frissítése.
+- A képernyőkép útvonalát a felhasználó külön adja.
+
+**Eredmény**
+- **A kiadás:**
+  - `v0.4.0` a `82b58c9`-on;
+  - a tag-futás (`49011172472`) zöld;
+  - a release-ben a Trivy újravizsgálata 0, a digest `sha256:a44e805e…`;
+  - a `deploy(prod): v0.4.0` (`db0bd56`) 18:39:18Z-kor; az Argo 18:39:29Z-kor telepítette.
+- **A prod (18:43–18:44Z):**
+  - mindhárom Application `Synced/Healthy`;
+  - api és worker `v0.4.0`, a `db-0` nem indult újra;
+  - a `/health/live` commit mezője `82b58c9…`;
+  - `GET /` 200, a CSP-fejléc pontos, a törzs bájtra azonos a forrással;
+  - prod E2E 4 passed.
+- **A feltöltések:**
+  - a kiadás előtti 9 feltöltés megmaradt, az új API mindegyiknél a DB-vel egyező állapotot és riportkódot ad (200, illetve 409);
+  - az M5/e2 jelölő feltöltése nincs a prodban: az M7/d fürttörlésével eltűnt, a próba előtti prod-mentés tartalmazza;
+  - egy 18:10:16Z-s prod-feltöltés az `examples/minta.csv` (sha256 és méret egyezik). A felhasználó közlése szerint ő küldte a kézi próbája közben, a prod port-forwardján át; az evidence-ben „felhasználó, kézi próba”.
+- **README:**
+  - az állapotsorban a prod `v0.4.0` és a bizonyíték;
+  - a „Futtatás helyben” és a „Használat a fürtben” részben a böngészős elérés;
+  - a pontozási tábla 1., 3. (170 teszt, 4 E2E) és 5. sora.
+- **`architecture.md`:** a komponensábrán a böngésző, a „Webes felület” pont, az ADR-táblában a 0015.
+- **ADR 0015:** az állapot frissítve. Az evidence a `docs/evidence/web-felulet.md`.
+- **Képernyőkép nem készült** (a felhasználó döntése). Az evidence nem hivatkozik rá; a w/a bejegyzés „a w/c-ben kerül az evidence-be” mondata így nem teljesült.
+
+**Hibák**
+- Nem volt.
+- A 18:10:16Z-s prod-feltöltés eredetét először nem ismertem. Rákérdeztem, a felhasználó válasza szerint ő küldte.
+
+**Ellenőrzés**
+- `gh run view` (jobok, release-napló).
+- `kubectl get applications` és a szinkron-történet; prod deploy és pods.
+- `curl` a `/health/live`-ra és a `/`-re fejlécekkel, `cmp` a forrásfájllal.
+- `db-stats.sh prod`; a feltöltések állapota a DB-ből és az API-ból.
+- `E2E_BASE_URL=… uv run pytest e2e -q`: 4 passed.
+- Linkek, ruff és gitleaks: lent a válaszban.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

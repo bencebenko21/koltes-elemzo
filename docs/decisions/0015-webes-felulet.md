@@ -1,7 +1,7 @@
 # 0015: Webes felület a kézi teszthez: egyetlen statikus HTML-fájl
 
 - Dátum: 2026-12-12
-- Állapot: elfogadva (w/a). A bizonyíték a `v0.4.0` után: `docs/evidence/web-felulet.md`.
+- Állapot: elfogadva (w/a, `v0.4.0`). [Bizonyíték](../evidence/web-felulet.md).
 
 ## Kontextus
 - A SPEC 4 egyszerű HTML-oldalt kér a `/` útvonalon; eddig ez egy beágyazott, csak űrlapos szöveg volt az `api.py`-ban.

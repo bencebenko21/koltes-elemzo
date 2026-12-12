@@ -3,7 +3,7 @@
 [![ci](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml/badge.svg)](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml)
 
 Banki kivonatszerű CSV feltöltése, validálása, kategorizálása és havi összesítése.
-Követelmények: [SPEC.md](SPEC.md). Állapot: **M7 kész**. A README alapján friss klónból, üres fürttel nulláról elindul ([M7 bizonyíték](docs/evidence/m7-fresh-clone.md)). A leadandók és a pontozás: [Leadandók és pontozás](#leadandók-és-pontozás). Bizonyítékok: [M6](docs/evidence/m6-recovery.md), [M5](docs/evidence/m5-observability.md), [M4](docs/evidence/m4-release-rollback.md), [M3](docs/evidence/m3-security.md), [M2](docs/evidence/m2-kubernetes.md), [M1](docs/evidence/m1-gitops.md)).
+Követelmények: [SPEC.md](SPEC.md). Állapot: **M7 kész**. A README alapján friss klónból, üres fürttel nulláról elindul ([M7 bizonyíték](docs/evidence/m7-fresh-clone.md)). A prodban a `v0.4.0` fut, benne egy webes felülettel a kézi teszthez ([bizonyíték](docs/evidence/web-felulet.md)). A leadandók és a pontozás: [Leadandók és pontozás](#leadandók-és-pontozás). Bizonyítékok: [M6](docs/evidence/m6-recovery.md), [M5](docs/evidence/m5-observability.md), [M4](docs/evidence/m4-release-rollback.md), [M3](docs/evidence/m3-security.md), [M2](docs/evidence/m2-kubernetes.md), [M1](docs/evidence/m1-gitops.md)).
 
 ## Előfeltételek
 - Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/), Docker Compose (a teszt-adatbázishoz), `openssl`
@@ -39,7 +39,16 @@ uv run --env-file .env python -m koltes.worker              # worker (másik ter
 ```
 - Fejlesztéshez újratöltéssel: `uv run --env-file .env uvicorn koltes.api:app --reload` (a uvicorn saját, nem JSON naplójával).
 - Metrikák: `curl localhost:8000/metrics` (API) és `curl localhost:9100/metrics` (worker). A naplósorok JSON-ok; a mezők és a metrikák leírása: `docs/decisions/0011`.
-Kipróbálás a repó mintafájljaival (az oldal a `/` címen egy feltöltő űrlap is):
+**Böngészőben:** http://localhost:8000/. A felület tudása:
+- CSV kiválasztása és feltöltése;
+- az állapot automatikus követése;
+- `done` esetén a riport táblázatban: havi bevétel, kiadás, nettó, és kategóriánként a nettó;
+- `failed` esetén a hibák soronként;
+- a duplikáció jelzése.
+
+Egyetlen statikus fájl ([src/koltes/static/index.html](src/koltes/static/index.html)), CSP-fejléccel, külső erőforrás nélkül ([0015](docs/decisions/0015-webes-felulet.md)).
+
+Kipróbálás a repó mintafájljaival, parancssorból:
 ```bash
 curl -F file=@examples/minta.csv localhost:8000/api/uploads # 202 {"id": "...", "status": "queued"}
 curl -F file=@examples/hibas.csv localhost:8000/api/uploads # 202; a worker után failed
@@ -154,6 +163,8 @@ Ingress nincs (SPEC 9.7): minden szolgáltatás `kubectl port-forward`-dal érhe
 | Prometheus | `-n monitoring port-forward svc/prometheus 9090:9090` | http://localhost:9090 (célok: `/targets`) |
 | Grafana | `-n monitoring port-forward svc/grafana 3000:3000` | http://localhost:3000, felhasználó: `admin` |
 | Argo CD | `-n argocd port-forward svc/argocd-server 8080:443` | https://localhost:8080, felhasználó: `admin` |
+
+A port-forward után a webes felület böngészőben is elérhető: http://localhost:8000/ (dev), http://localhost:8001/ (prod).
 
 Minta-feltöltés a dev ellen (a dev API port-forwardja mellett), saját kérés-azonosítóval:
 ```bash
@@ -305,11 +316,11 @@ A feladatkiírás leadandói (a SPEC 8. fejezete és a rövid AI-használati dok
 ### Pontozási szempontok és bizonyítékok (60 pont)
 | Szempont (pont) | Bizonyíték | Gyenge pont |
 |---|---|---|
-| 1. skálázott, értelmes rendszer és architektúra (5) | API és worker külön, PostgreSQL-alapú job-sor `SKIP LOCKED`-dal (`tests/test_jobs.py`: `test_claim_skips_locked_rows`, `test_claim_single_job_only_once`), duplikáció-szűrés hash alapján; [architecture.md](docs/architecture.md), [0006](docs/decisions/0006-postgres-sqlalchemy-alembic.md), [0007](docs/decisions/0007-api-worker-compose.md) | mindenből 1 replika fut, több worker egyidejű futása csak integrációs teszttel igazolt, a fürtben nem |
+| 1. skálázott, értelmes rendszer és architektúra (5) | API és worker külön, PostgreSQL-alapú job-sor `SKIP LOCKED`-dal (`tests/test_jobs.py`: `test_claim_skips_locked_rows`, `test_claim_single_job_only_once`), duplikáció-szűrés hash alapján; [architecture.md](docs/architecture.md), [0006](docs/decisions/0006-postgres-sqlalchemy-alembic.md), [0007](docs/decisions/0007-api-worker-compose.md); webes felület a kézi teszthez a `/`-en ([0015](docs/decisions/0015-webes-felulet.md)) | mindenből 1 replika fut, több worker egyidejű futása csak integrációs teszttel igazolt, a fürtben nem |
 | 2. reprodukálható helyi környezet és tiszta repó (5) | [Előfeltételek](#előfeltételek), [Telepítés](#telepítés-és-ellenőrzés), `scripts/check-tools.sh`, `scripts/versions.env` (rögzített verziók, checksum), `.env.example`, `.gitignore`; [M7 bizonyíték](docs/evidence/m7-fresh-clone.md) (friss klón) | a próba nem teljesen „új gépen” futott: a Docker build-cache és az uv-cache helyben megvolt; gépenként egy példány ([Ismert korlátok](#ismert-korlátok)) |
-| 3. automata tesztek és CI (9) | 165 teszt (unit és integrációs, valódi PostgreSQL) és 3 E2E-folyamat; `ci` → `test` (pytest, ruff, promtool), `e2e`; [M2](docs/evidence/m2-kubernetes.md) 1–2. rész, [M3](docs/evidence/m3-security.md) 1. rész | a promtool-ellenőrzésnek (`scripts/check-monitoring.sh`) nincs külön bizonyítékfájlja, csak az [ai-log](docs/ai-log.md) M5/b–d1 bejegyzései |
+| 3. automata tesztek és CI (9) | 170 teszt (unit és integrációs, valódi PostgreSQL) és 4 E2E-teszt (3 folyamat és a webes felület); `ci` → `test` (pytest, ruff, promtool), `e2e`; [M2](docs/evidence/m2-kubernetes.md) 1–2. rész, [M3](docs/evidence/m3-security.md) 1. rész | a promtool-ellenőrzésnek (`scripts/check-monitoring.sh`) nincs külön bizonyítékfájlja, csak az [ai-log](docs/ai-log.md) M5/b–d1 bejegyzései |
 | 4. artifact-kezelés, biztonsági vizsgálat, SBOM, titokkezelés (7) | GHCR image `sha-<SHA>` és `vX.Y.Z` taggel (azonos digest); `ci` → `image`: Trivy (kritikus, javítható hibánál bukik), Syft SBOM artifact; `external-images`; `secrets` (gitleaks); checksummal ellenőrzött eszközök; generált Kubernetes Secretek; [M3](docs/evidence/m3-security.md), [minta-SBOM](docs/evidence/m3-sbom.spdx.json), [0009](docs/decisions/0009-titokkezeles-es-biztonsagi-vizsgalat.md) | a Trivy bukását helyben mutattuk meg (régi alap-image, exit 1, [M3](docs/evidence/m3-security.md) 4. rész), CI-futásban nem |
-| 5. deklaratív telepítés, izolált környezetek, verziózás, rollback (9) | Kustomize base és `dev`/`prod` overlay, külön namespace, saját PostgreSQL és Secret; prod csak `v*` taggel; rollback `git revert`-tel a prodon és a deven; [M2](docs/evidence/m2-kubernetes.md), [M4](docs/evidence/m4-release-rollback.md) 1–4. rész, [M6](docs/evidence/m6-recovery.md) 4. rész, [0008](docs/decisions/0008-kubernetes-postgres.md), [0010](docs/decisions/0010-prod-kiadas-rollback.md) | a `deploy/base` változása tag nélkül is a prodba megy (csak manifest, kód nem; [0012](docs/decisions/0012-prometheus-monitoring.md)); NetworkPolicy nincs, a környezetek a namespace-szel, a saját adatbázissal és a saját Secrettel különülnek el |
+| 5. deklaratív telepítés, izolált környezetek, verziózás, rollback (9) | Kustomize base és `dev`/`prod` overlay, külön namespace, saját PostgreSQL és Secret; prod csak `v*` taggel; rollback `git revert`-tel a prodon és a deven; [M2](docs/evidence/m2-kubernetes.md), [M4](docs/evidence/m4-release-rollback.md) 1–4. rész, [M6](docs/evidence/m6-recovery.md) 4. rész, [0008](docs/decisions/0008-kubernetes-postgres.md), [0010](docs/decisions/0010-prod-kiadas-rollback.md); a `v0.4.0` kiadás ([web-felulet](docs/evidence/web-felulet.md)) | a `deploy/base` változása tag nélkül is a prodba megy (csak manifest, kód nem; [0012](docs/decisions/0012-prometheus-monitoring.md)); NetworkPolicy nincs, a környezetek a namespace-szel, a saját adatbázissal és a saját Secrettel különülnek el |
 | 6. CD/GitOps (5) | Argo CD, automatikus szinkron `prune`+`selfHeal`; main → CI → bot-commit → dev; tag → `release` → prod; [M1](docs/evidence/m1-gitops.md), [M4](docs/evidence/m4-release-rollback.md), [0005](docs/decisions/0005-gitops-argocd.md) | az Argo kb. 3 percenként kérdezi le a Gitet (webhook nincs); a `selfHeal` magától nem volt kipróbálva |
 | 7. IaC és konfigurációs döntések (5) | `scripts/bootstrap.sh` (kind, Argo CD, namespace-ek, Secretek, Applicationök; idempotens újrafuttatás az [ai-log](docs/ai-log.md) M5/b léptetés utáni bejegyzésében), `scripts/versions.env`; [0004](docs/decisions/0004-kind-bootstrap-nem-terraform.md) (miért nem Terraform); a nulláról futás: a `bootstrap.sh` üres gépen 124,5 mp, az első Argo-szinkron 2 perc 56 mp ([M7 bizonyíték](docs/evidence/m7-fresh-clone.md)) | a fürt és a Compose-projekt neve rögzített (`koltes`) ([Ismert korlátok](#ismert-korlátok)) |
 | 8. metrikák, logolás, dashboard, SLI/SLO (7) | Prometheus-metrikák, JSON-napló `request_id`/`job_id`-vel, Grafana-dashboard Gitben, két SLO recording rule-lal; 35 perces terheléses mérés; [M5](docs/evidence/m5-observability.md) 3–5. rész, [m5-loadtest/](docs/evidence/m5-loadtest/), [0011](docs/decisions/0011-metrikak-es-json-naplo.md)–[0013](docs/decisions/0013-slo-sli-meres.md) | az M5-ös képernyőkép az 5xx-panel javítása előtti („No data”); monitoring-vakfolt a worker kiesésekor és riasztás nincs ([Ismert korlátok](#ismert-korlátok)) |
