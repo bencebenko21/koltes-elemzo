@@ -1613,3 +1613,39 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M7/e (README „M7 kész”, a leadandók pipái, végső ellenőrzés)
+**Kérés**
+- Az M7 lezárása:
+  - a README állapota;
+  - a reprodukció és a kötelező feltétel pipája a friss klónos bizonyítékkal;
+  - a pontozási tábla gyenge pontjainak frissítése;
+  - végső ellenőrzés, végső PR.
+
+**Eredmény**
+- **README:**
+  - az állapot „M7 kész”, link az M7 bizonyítékra és a „Leadandók és pontozás” részre;
+  - a „README: működés és reprodukció” és a „tiszta környezetből reprodukálható” ✅, a bizonyítékkal;
+  - minden leadandó és kötelező feltétel ✅, ☐ nem maradt.
+- **A pontozási tábla:**
+  - 2. sor: új gyenge pont, hogy a próba nem teljesen új gépen futott (build- és uv-cache), és gépenként egy példány fut;
+  - 7. sor: a mért bootstrap-idő (124,5 mp) és az első szinkron (2 perc 56 mp); gyenge pont a rögzített `koltes` név.
+- **„Ismert korlátok”** (README és `architecture.md`): új pont, gépenként egy példány. A `CLUSTER_NAME=koltes` és a Compose `name: koltes` miatt egy második klón ugyanazt a fürtöt és volume-ot használja.
+- **A prod a végleges kódot futtatja:**
+  - `git diff 3934538 HEAD -- src migrations rules Dockerfile uv.lock alembic.ini pyproject.toml .dockerignore`: csak a `pyproject.toml` pytest-marker-leírása változott, futásidejű hatás nincs;
+  - új kiadás nem kell.
+
+**Hibák**
+- Nem volt.
+
+**Ellenőrzés** (2026-12-12T17:27Z)
+- `uv run --env-file .env pytest -q`: 165 passed.
+- `uv run ruff check . && uv run ruff format --check .`: OK.
+- `.tools/bin/gitleaks git --redact .`: „no leaks found”.
+- A linkek ellenőrzése (README, CLAUDE.md, `docs/**/*.md`, horgonyokkal): 26 fájl, 155 link, hibás nincs.
+- **Argo CD:** mindhárom Application `Synced/Healthy` a `8db921f`-en, `automated` `{prune, selfHeal}`. Minden pod Running vagy Completed.
+- **dev:** api és worker `sha-ed52a5d…`, a `/health/live` commit mezője `ed52a5d…`, E2E 3 passed.
+- **prod:** api és worker `v0.3.0`, a `/health/live` commit mezője `3934538…`, E2E 3 passed.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

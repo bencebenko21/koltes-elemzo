@@ -124,6 +124,7 @@ flowchart LR
 - **NetworkPolicy nincs:** a környezeteket a namespace, a saját adatbázis és a saját Secret választja el.
 - **Mentés:** csak kézi, ütemezett mentés nincs.
 - **Az Argo CD kb. 3 percenként kérdezi le a Gitet,** webhook nincs.
+- **Gépenként egy példány:** a kind fürt és a Compose-projekt neve rögzített (`koltes`). Egy második klón ugyanazt a fürtöt és teszt-volume-ot használja ([M7](evidence/m7-fresh-clone.md)).
 
 ## 8. Döntések
 | # | Döntés |
