@@ -3,6 +3,12 @@
 - Mérföldkő: M6 („Kész, ha”: bizonyítékok a `docs/evidence/` alatt; SPEC 6, 7, 9.4, 9.10)
 - A kísérletek a deven futnak, egymás után, egyszerre egy. Jelszó, token és CSV-tartalom ebben a fájlban nincs; a tesztfájlokról csak a sorszám és a méret.
 
+## Összefoglaló
+1. **Worker-összeomlás feldolgozás közben** (1. rész): a SIGKILL-lel leállított job `processing` maradt, 60 mp után visszasorolódott, és `attempts=2`-vel `done` lett. Nincs elveszett vagy duplikált tétel, a prod érintetlen; a (b) SLO-ban egy rossz esemény (61,4 mp).
+2. **A (b) SLO negatív bizonyítéka** (2. rész): 2 perces worker-kiesés 0,2/s terhelés alatt. A (b) SLI a 12 perces ablakra 0,859 (cél 0,95, hibakeret-égés 2,81), az (a) SLI 1,0; a `koltes-dev` a Gitből visszaállítva.
+3. **Mentés és visszaállítás** (3. rész): a dev `TRUNCATE` után a visszatöltött adatbázis sorszámban és ellenőrzőösszegben azonos a mentéssel. Pontosan a mentés utáni 2 feltöltés veszett el (RPO kb. 47 mp, a gépi RTO kb. 10 mp); a prod mentése `--verify-only`-val ellenőrizve.
+4. **Hibás verzió** (4. rész): a nem létező dev image-tag mellett a régi podok szolgáltak tovább (`/health/live` változatlan, E2E zöld). A `git revert` pushától kb. 30 mp alatt `Synced Healthy`.
+
 ## 1. A worker leállása feldolgozás közben (M6/b), 2026-12-11
 
 ### Hipotézis (a mérés előtt, a kód alapján)
@@ -446,13 +452,6 @@ idő (UTC)  sli_b    burn_b   sli_a    burn_a   up_worker
 **Eltérések:**
 - **18 rossz esemény, nem kb. 15:** a becslés a pod indulását nem számolta pontosan.
 - **A rule-idősor kb. 2,75 percig volt a cél alatt, nem 5 percig.** Az okot fent írtam le.
-
-### Grafana-képernyőmentés
-- **Ablak:** 2026-12-12 **10:27:00 – 10:46:30 UTC**, `$env` = `dev`. Ebben benne van a terhelés előtti szakasz, a kiesés, a romlás és a helyreállás.
-- **Közvetlen hivatkozás:** `http://localhost:3000/d/koltes/kolteselemzo?var-env=dev&from=1797071220000&to=1797072390000&timezone=utc`
-- **Az SLO-sor stat-paneljei** a kiválasztott időtartamra (`$__range`) számolnak.
-  - A 10:27:00–10:46:30 ablakban ugyanazokat a jobokat látják, mint a mérés, mert az ablakon kívül nem volt feldolgozás.
-  - A mérési ablak pontosan: 10:28:30–10:41:10 UTC (`from=1797071310000&to=1797072070000`).
 
 ## 3. Mentés és visszaállítás: szándékos adatvesztés `TRUNCATE`-tel a deven (M6/c), 2026-12-12
 - **Forgatókönyv:** operátori hiba, egy véletlen `TRUNCATE uploads CASCADE` a dev adatbázisban, nem PVC-törlés.

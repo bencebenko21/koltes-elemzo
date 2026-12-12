@@ -1300,3 +1300,37 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M6/e (README „Helyreállítás”, összefoglaló, az M6 lezárása)
+
+**Kérés**
+- README „Helyreállítás”:
+  - a parancsok;
+  - a „mikor melyiket” logika (worker-összeomlás, adatvesztés, hibás verzió);
+  - a védelmek (`--allow-prod`, Argo-szünet és visszaállítás a Gitből);
+  - amit nem próbáltunk ki.
+- Az `m6-recovery.md` elején négysoros összefoglaló.
+- A b2-képernyőmentés nélkül: nincs kép, nem hivatkozunk rá.
+- A `967827a` ezzel a committal egy PR-ben megy. A commit után a dev és a prod végállapotának ellenőrzése.
+
+**Eredmény**
+- **README:**
+  - az állapot „M6 kész”;
+  - új „Helyreállítás” rész: egy „mikor melyiket” táblázat (öt helyzet: jel, teendő), a mentés, az ellenőrzés és a hatlépéses romboló visszatöltés parancsai, a védelmek, az RPO-megjegyzés, a hibás verzió `git revert`-je a `RollingUpdate`-tel, valamint a „mit nem próbáltunk ki” lista.
+- **Evidence:** négysoros összefoglaló az `m6-recovery.md` elején. A b2 „Grafana-képernyőmentés” szakaszát (ablak, hivatkozás) kivettem, mert kép nem készül.
+- **Végállapot (11:28:30Z):**
+  - mindhárom Application `Synced Healthy` a `f03c39e`-n, `automated` `{prune, selfHeal}`;
+  - dev: api és worker a `sha-24f025a…` image-dzsel, 1-1 aktív ReplicaSet, restart 0;
+  - prod: `v0.3.0`;
+  - ideiglenes adatbázis egyikben sincs.
+- **A prod restartCountjai** (api 1, worker 1, db-0 2) mind a 10:22:25Z-s Docker Desktop-újraindulásból jönnek (`Unknown`/255). Azóta nincs újraindulás, a kísérletek a prodot nem érintették.
+
+**Hibák**
+- A README első változatában azt írtam, hogy a `selfHeal` a 0 replikás workert magától visszaállítja. Ezt nem próbáltuk ki; így pontosítottam.
+
+**Ellenőrzés**
+- `kubectl get applications`, `syncPolicy`, deploy, pods, rs és `pg_database` a devben és a prodban.
+- `uv run --env-file .env pytest -q`, ruff, gitleaks (lent a válaszban).
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

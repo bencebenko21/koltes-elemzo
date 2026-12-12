@@ -3,7 +3,7 @@
 [![ci](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml/badge.svg)](https://github.com/bencebenko21/koltes-elemzo/actions/workflows/ci.yml)
 
 Banki kivonatszerű CSV feltöltése, validálása, kategorizálása és havi összesítése.
-Követelmények: [SPEC.md](SPEC.md). Állapot: **M5 kész**: metrikák, JSON-napló, Prometheus és Grafana Gitből, két SLO mérve, a prodban a `v0.3.0` fut ([M5 bizonyíték](docs/evidence/m5-observability.md), [M4](docs/evidence/m4-release-rollback.md), [M3](docs/evidence/m3-security.md), [M2](docs/evidence/m2-kubernetes.md), [M1](docs/evidence/m1-gitops.md)).
+Követelmények: [SPEC.md](SPEC.md). Állapot: **M6 kész**: worker-összeomlás, mentés és visszaállítás, hibás verzió visszavonása kipróbálva a deven ([M6 bizonyíték](docs/evidence/m6-recovery.md), [M5](docs/evidence/m5-observability.md), [M4](docs/evidence/m4-release-rollback.md), [M3](docs/evidence/m3-security.md), [M2](docs/evidence/m2-kubernetes.md), [M1](docs/evidence/m1-gitops.md)).
 
 ## Előfeltételek
 - Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/), Docker Compose (a teszt-adatbázishoz), `openssl`
@@ -177,6 +177,70 @@ A `monitoring` namespace-ben egy Prometheus és egy Grafana figyeli a devet és 
 - **Ellenőrzés:** `scripts/check-monitoring.sh` (Prometheus-konfiguráció, SLO-szabályok tesztjei, dashboard-lekérdezések; Docker kell, a CI is futtatja).
 - **Terhelésteszt** a deven (alapból 35 perc, 1 feltöltés/mp; a végén az SLI-ket erre az ablakra a Prometheusból kérdezi le, a nyers választ elmenti): `scripts/loadtest.sh [kimeneti-könyvtár] [--duration MP] [--rate N]`.
 - **A prod célok** a `v0.3.0` óta (2026-12-11T22:17:30Z) `up` állapotban vannak; a dashboard `env=prod` mellett is valós adatot mutat ([docs/evidence/m5-observability.md](docs/evidence/m5-observability.md), 5. rész).
+
+## Helyreállítás
+Kipróbálva a deven, a prodon csak a nem romboló mentés-ellenőrzés: [docs/evidence/m6-recovery.md](docs/evidence/m6-recovery.md); döntések: [0014](docs/decisions/0014-helyreallitas.md).
+
+### Mikor melyiket
+| Helyzet | Jele | Teendő |
+|---|---|---|
+| **A worker összeomlott** (OOM, kill, node-hiba) | `restartCount` nő; a job `processing` marad | Semmi: a konténer újraindul, a beragadt jobot 60 mp után visszasorolja, és befejezi. A 3. sikertelen próbálkozás után `failed` (SPEC 9.4). |
+| **A worker nem fut** (pl. 0 replika) | a sor nő, a `worker` target `down` | A Deployment visszaállítása a Git szerint. Az Argo `selfHeal` ezt elvben magától megteszi; ezt külön nem próbáltuk ki. |
+| **Adatvesztés** (operátori hiba, sérült adat) | hiányzó feltöltések, 404 | Visszatöltés a legutóbbi mentésből (lent). Ami a mentés után jött, elveszik. |
+| **Hibás verzió** (nem indul) | új pod `ImagePullBackOff`/`CrashLoopBackOff`, Argo `Progressing`/`Degraded` | `git revert` a main-en; a régi pod közben szolgál. |
+| **Hibás verzió** (elindul, de rossz) | 5xx, SLI-romlás a dashboardon | `git revert`, mint fent; itt a rolling csere nem véd. |
+
+- **Worker-összeomlás és a (b) SLO:** a 60 mp-es visszasorolás miatt egy összeomlás feldolgozás közben legalább egy jobot a 30 mp-es határ fölé visz. Kis forgalomnál ez egyedül is a cél alá viheti az ablakot (0014).
+
+### Mentés és visszaállítás
+```bash
+scripts/db-backup.sh dev                                   # backups/dev-<UTC>.dump (600, nincs a Gitben)
+scripts/db-restore.sh dev backups/<fájl>.dump --verify-only  # nem romboló: ideiglenes DB-be, összeveti az élővel
+scripts/db-stats.sh dev                                    # táblánként sorszám és ellenőrzőösszeg
+```
+**A romboló visszatöltés lépései:**
+1. Az Argo szüneteltetése, mert különben a `selfHeal` visszaindítaná az írókat:
+   ```bash
+   kubectl --context kind-koltes -n argocd patch application koltes-dev --type json \
+     -p '[{"op":"remove","path":"/spec/syncPolicy/automated"}]'
+   ```
+2. Az írók leállítása:
+   ```bash
+   kubectl --context kind-koltes -n dev scale deploy/api deploy/worker --replicas=0
+   ```
+3. A visszatöltés. Kiírja a kontextust és a namespace-t, és megerősítésként a namespace nevét kéri:
+   ```bash
+   scripts/db-restore.sh dev backups/<fájl>.dump
+   ```
+4. A `db-stats.sh` kimenete egyezzen a `--verify-only` mentéskori értékeivel.
+5. Az írók visszaállítása:
+   ```bash
+   kubectl --context kind-koltes -n dev scale deploy/api deploy/worker --replicas=1
+   ```
+6. Az Argo visszaállítása a Gitből:
+   ```bash
+   kubectl --context kind-koltes apply -f deploy/argocd/app-dev.yaml
+   ```
+   Ellenőrizd, hogy a `syncPolicy`-ben visszajött az `automated` (`prune`, `selfHeal`), és az Application `Synced Healthy`.
+
+**Védelmek:**
+- A visszatöltés nem indul, ha fut api vagy worker.
+- A prod romboló visszatöltéséhez külön `--allow-prod` kapcsoló kell, enélkül a script elutasítja.
+- A `--verify-only` a prodon is biztonságos.
+- **Mennyi adat veszhet el (RPO):** ami a legutóbbi mentés óta jött. Ütemezett mentés nincs, ezért kockázatos változtatás előtt ments kézzel.
+
+### Hibás verzió
+- A dev a main-re léptetett commit image-ét futtatja. A visszavonás a hibás commit `git revert`-je; a prodnál a `deploy(prod)` bot-commité (lásd fent, „Rollback”).
+- Ha a revert csak egy `deploy/overlays/*/kustomization.yaml`-t érint, nem indul CI, és az Argo kb. 3 percen belül szinkronizál. Mérve: a push után kb. 30 mp.
+- Az api és a worker `RollingUpdate`-tel frissül (1 replikánál `maxUnavailable` 0). Egy el nem induló verzió alatt a régi pod tovább szolgál.
+
+### Amit nem próbáltunk ki
+- **A prod romboló visszatöltése** (csak `--verify-only`); és a mentésből visszaállítás egy elveszett PVC vagy fürt után, új adatbázisba.
+- **Más sémaverziójú mentés visszatöltése:** a séma visszafelé nem migrál (SPEC 9.6).
+- **A `selfHeal` működés közben,** az Argo visszaállítása után (csak a beállítást ellenőriztük).
+- **Hibás verzió, amely elindul, de 5xx-et ad,** és a `CrashLoopBackOff`; az Argo `Degraded` állapota (a revert a 600 mp-es határ előtt kiért).
+- **A 3. sikertelen próbálkozás utáni `failed`** a fürtben (csak a tesztek fedik: `tests/test_jobs.py`, `tests/test_worker.py`).
+- **Riasztás:** nincs. Az SLO-romlás csak a dashboardon látszik.
 
 ## Hibaelhárítás
 - **A `git push` elutasítva (`rejected … non-fast-forward` / `fetch first`):** közben a CI visszacommitolt a main-re. Javítás: `git pull --rebase`, majd újra `git push`.
