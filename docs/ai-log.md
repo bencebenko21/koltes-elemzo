@@ -1698,3 +1698,57 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: w/a (webes felület a kézi teszthez: statikus HTML, CSP, tesztek)
+**Kérés**
+- Egyetlen statikus HTML-fájl (beágyazott CSS és JS) a `/`-en.
+  - Nincs új függőség, build-eszköz vagy külső erőforrás.
+  - A backend logikája nem változik.
+- **Funkciók:** feltöltés, automatikus állapotkövetés, riport, a hibák listája, duplikáció.
+- **A terv módosításai:**
+  - a kategóriatábla kétoszlopos (kategória, nettó); a bevétel–kiadás bontás csak a havi „összesen” sorban;
+  - CSP a megadott fejléccel, és teszt a jelenlétére;
+  - új E2E-teszt: `GET /` a Compose-image ellen.
+- A felhasználói szöveg csak `textContent`-tel jelenhet meg.
+- A kézi próba, a push és a léptetés a felhasználóé. Határidő: vasárnap 16:00-ig zöld main, különben elvetjük.
+
+**Eredmény**
+- **`src/koltes/static/index.html`** (9198 karakter):
+  - űrlap progresszív bővítéssel;
+  - `fetch` + `FormData`;
+  - állapotkövetés másodpercenként, legfeljebb 60 mp, utána „Frissítés”;
+  - havi tábla (hónap, bevétel, kiadás, nettó) és havonta egy kétoszlopos kategóriatábla;
+  - a hibák listája soronként;
+  - a duplikáció jelzése a 200-as válasznál.
+  - Csak `textContent`/`createElement`, `aria-live` állapotsor.
+- **`src/koltes/api.py`:**
+  - az `INDEX_HTML` szöveg helyett `importlib.resources`-szal beolvasott fájl;
+  - a `/` válasza `Content-Security-Policy` fejlécet kap (`INDEX_CSP`);
+  - más végpont nem változott.
+- **Tesztek:**
+  - `tests/test_index_page.py`, 5 teszt adatbázis nélkül: csomagadat, CSP pontos értéke, űrlap JS nélkül, tiltott HTML-nyelők, külső erőforrás;
+  - `e2e/test_flows.py`: `test_4_index_page`;
+  - a régi `test_index_page_has_upload_form` változatlan.
+- **ADR 0015.**
+- A README, az `architecture.md` és az evidence a `v0.4.0` után (w/c) frissül, a terv szerint.
+
+**Hibák**
+- A ruff két túl hosszú sort jelzett (egy docstring, egy megjegyzés); rövidítve.
+- Node nincs a gépen, ezért a JS szintaxisát géppel nem ellenőriztem. A böngészős kézi próba mutatja meg.
+
+**Ellenőrzés**
+- `uv run --env-file .env pytest -q`: 170 passed (165 + 5).
+- ruff check és format: OK.
+- `docker compose build && docker compose up -d --wait`, majd `uv run pytest e2e -q`: 4 passed.
+- **Csomagolás az image-ben, csak olvasható gyökérrel:**
+  - `docker run --rm --read-only --tmpfs /tmp --user 10001 koltes:dev python -c …`;
+  - a fájl: `/app/.venv/lib/python3.12/site-packages/koltes/static/index.html`, 9198 karakter.
+- **A Compose `/` válasza:**
+  - `HTTP/1.1 200`, `content-type: text/html; charset=utf-8`;
+  - a `content-security-policy` a megadott érték;
+  - a törzs bájtra azonos a forrásfájllal (`cmp`).
+- **Trivy** (`--scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1`) a `koltes:dev`-en: exit 0, a Debian-rétegben és minden Python-csomagban 0.
+- **Böngészős kézi próba** helyben, Compose-ban (`examples/minta.csv`, `hibas.csv`, duplikátum): a felhasználó jelzése szerint rendben. A képernyőkép a w/c-ben kerül az evidence-be.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

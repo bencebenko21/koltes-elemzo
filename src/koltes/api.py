@@ -12,6 +12,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
+from importlib import resources
 from typing import Annotated, Any
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Request, Response, UploadFile
@@ -162,26 +163,19 @@ class UploadLimitRoute(APIRoute):
 uploads = APIRouter(route_class=UploadLimitRoute)
 
 
-INDEX_HTML = """<!DOCTYPE html>
-<html lang="hu">
-<head><meta charset="utf-8"><title>CSV költéselemző</title></head>
-<body>
-<h1>CSV költéselemző</h1>
-<p>UTF-8 CSV, fejléc: <code>date,description,amount</code>, legfeljebb 1 MB.</p>
-<form action="/api/uploads" method="post" enctype="multipart/form-data">
-  <input type="file" name="file" accept=".csv,text/csv" required>
-  <button type="submit">Feltöltés</button>
-</form>
-<p>Állapot: <code>GET /api/uploads/{id}</code>,
-   összesítő: <code>GET /api/uploads/{id}/report</code></p>
-</body>
-</html>
-"""
+# A kézi teszt oldala: egyetlen statikus fájl a csomagban (docs/decisions/0015). Induláskor egyszer
+# olvassuk be; a csomag a telepített site-packages-ben van, csak olvasható fájlrendszeren is megy.
+INDEX_HTML = resources.files("koltes").joinpath("static/index.html").read_text(encoding="utf-8")
+# Külső erőforrás nincs; a böngésző is tiltja. A beágyazott JS és CSS miatt 'unsafe-inline' kell.
+INDEX_CSP = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+)
 
 
 @app.get("/", response_class=HTMLResponse)
-def index() -> str:
-    return INDEX_HTML
+def index() -> HTMLResponse:
+    return HTMLResponse(INDEX_HTML, headers={"Content-Security-Policy": INDEX_CSP})
 
 
 @uploads.post(UPLOADS_PATH)

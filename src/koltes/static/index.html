@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSV költéselemző</title>
+<!--
+  Egyetlen statikus fájl a kézi teszthez (docs/decisions/0015). Külső erőforrás nincs, a böngésző
+  CSP-je is tiltja. A felhasználótól vagy az API-ból jövő szöveg csak textContent-tel kerül az
+  oldalra, HTML-ként soha nem.
+-->
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #1f2328; }
+  h1 { font-size: 1.5rem; }
+  h2 { font-size: 1.15rem; margin-top: 1.5rem; }
+  form { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  button { padding: .35rem .9rem; }
+  #status { margin-top: 1rem; padding: .6rem .8rem; border-radius: 6px; background: #f6f8fa; }
+  #status[data-kind="ok"] { background: #dafbe1; }
+  #status[data-kind="error"] { background: #ffebe9; }
+  #status[data-kind="info"] { background: #ddf4ff; }
+  table { border-collapse: collapse; margin: .5rem 0 1rem; min-width: 22rem; }
+  th, td { border: 1px solid #d0d7de; padding: .3rem .6rem; text-align: left; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .hidden { display: none; }
+  code { background: #f6f8fa; padding: 0 .2rem; }
+</style>
+</head>
+<body>
+<h1>CSV költéselemző</h1>
+<p>UTF-8 CSV, fejléc: <code>date,description,amount</code>, legfeljebb 1 MB. Mintafájlok a repóban: <code>examples/minta.csv</code>, <code>examples/hibas.csv</code>.</p>
+
+<!-- JavaScript nélkül is működik: a böngésző elküldi, a válasz JSON. -->
+<form id="upload-form" action="/api/uploads" method="post" enctype="multipart/form-data">
+  <input id="file" type="file" name="file" accept=".csv,text/csv" required>
+  <button id="submit" type="submit">Feltöltés</button>
+</form>
+
+<div id="status" class="hidden" role="status" aria-live="polite"></div>
+<p id="refresh-row" class="hidden"><button id="refresh" type="button">Frissítés</button></p>
+
+<section id="errors" class="hidden">
+  <h2>Hibák</h2>
+  <ul id="error-list"></ul>
+</section>
+
+<section id="report" class="hidden">
+  <h2>Havi összesítő</h2>
+  <table>
+    <thead><tr><th>Hónap</th><th class="num">Bevétel</th><th class="num">Kiadás</th><th class="num">Nettó</th></tr></thead>
+    <tbody id="month-rows"></tbody>
+  </table>
+  <div id="categories"></div>
+  <p id="report-meta"></p>
+</section>
+
+<p>API: <code>POST /api/uploads</code>, <code>GET /api/uploads/{id}</code>, <code>GET /api/uploads/{id}/report</code></p>
+
+<script>
+"use strict";
+(function () {
+  var POLL_MS = 1000;
+  var POLL_LIMIT_MS = 60000;
+  var money = new Intl.NumberFormat("hu-HU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  var form = document.getElementById("upload-form");
+  var fileInput = document.getElementById("file");
+  var submitBtn = document.getElementById("submit");
+  var statusBox = document.getElementById("status");
+  var refreshRow = document.getElementById("refresh-row");
+  var refreshBtn = document.getElementById("refresh");
+  var errorsBox = document.getElementById("errors");
+  var errorList = document.getElementById("error-list");
+  var reportBox = document.getElementById("report");
+  var monthRows = document.getElementById("month-rows");
+  var categories = document.getElementById("categories");
+  var reportMeta = document.getElementById("report-meta");
+
+  var currentId = null;
+  var pollStarted = 0;
+  var timer = null;
+  var notice = "";
+
+  function show(el, visible) { el.classList.toggle("hidden", !visible); }
+
+  // minden kiírás textContent-tel: a szöveg sosem értelmeződik HTML-ként
+  function setStatus(text, kind) {
+    statusBox.textContent = text;
+    statusBox.setAttribute("data-kind", kind || "");
+    show(statusBox, true);
+  }
+
+  function cell(tag, text, cls) {
+    var el = document.createElement(tag);
+    el.textContent = text;
+    if (cls) { el.className = cls; }
+    return el;
+  }
+
+  function fmt(value) {
+    var n = Number(value);
+    return Number.isFinite(n) ? money.format(n) : String(value);
+  }
+
+  function resetResult() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    errorList.replaceChildren();
+    monthRows.replaceChildren();
+    categories.replaceChildren();
+    reportMeta.textContent = "";
+    show(errorsBox, false);
+    show(reportBox, false);
+    show(refreshRow, false);
+  }
+
+  async function readDetail(response) {
+    try {
+      var body = await response.json();
+      if (body && typeof body.detail === "string") { return body.detail; }
+      return JSON.stringify(body);
+    } catch (e) {
+      return "HTTP " + response.status;
+    }
+  }
+
+  form.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    if (!fileInput.files || fileInput.files.length === 0) {
+      setStatus("Válassz ki egy CSV-fájlt.", "error");
+      return;
+    }
+    resetResult();
+    submitBtn.disabled = true;
+    setStatus("Feltöltés…", "info");
+    try {
+      var data = new FormData();
+      data.append("file", fileInput.files[0]);
+      var response = await fetch("/api/uploads", { method: "POST", body: data });
+      if (response.status !== 200 && response.status !== 202) {
+        setStatus("A feltöltés nem sikerült (HTTP " + response.status + "): " + await readDetail(response), "error");
+        return;
+      }
+      var created = await response.json();
+      currentId = created.id;
+      // 200: azonos tartalom már volt (SPEC 9.3); 202: új, vagy technikai hiba után újra a sorban
+      notice = response.status === 200
+        ? "Ez a tartalom már fel volt töltve, a meglévő feltöltést mutatom. "
+        : "";
+      pollStarted = Date.now();
+      await poll();
+    } catch (e) {
+      setStatus("Hálózati hiba: " + e.message, "error");
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  refreshBtn.addEventListener("click", function () {
+    if (!currentId) { return; }
+    show(refreshRow, false);
+    pollStarted = Date.now();
+    poll();
+  });
+
+  async function poll() {
+    var response;
+    try {
+      response = await fetch("/api/uploads/" + encodeURIComponent(currentId));
+    } catch (e) {
+      setStatus("Hálózati hiba az állapot lekérésekor: " + e.message, "error");
+      show(refreshRow, true);
+      return;
+    }
+    if (!response.ok) {
+      setStatus("Az állapot nem kérhető le (HTTP " + response.status + "): " + await readDetail(response), "error");
+      return;
+    }
+    var upload = await response.json();
+    var base = notice + "Azonosító: " + upload.id + " · állapot: " + upload.status +
+      " · próbálkozás: " + upload.attempts;
+
+    if (upload.status === "done") {
+      setStatus(base, "ok");
+      await showReport(upload.id);
+    } else if (upload.status === "failed") {
+      setStatus(base, "error");
+      showErrors(upload.errors || []);
+    } else if (Date.now() - pollStarted < POLL_LIMIT_MS) {
+      setStatus(base + " · frissítés másodpercenként…", "info");
+      timer = setTimeout(poll, POLL_MS);
+    } else {
+      setStatus(base + " · 60 mp alatt nem dőlt el. Fut a worker?", "error");
+      show(refreshRow, true);
+    }
+  }
+
+  function showErrors(errors) {
+    errorList.replaceChildren();
+    if (errors.length === 0) {
+      errorList.appendChild(cell("li", "A hiba oka nincs megadva (technikai hiba)."));
+    }
+    errors.forEach(function (err) {
+      var where = err.line ? err.line + ". sor: " : "";
+      errorList.appendChild(cell("li", where + err.message));
+    });
+    show(errorsBox, true);
+  }
+
+  async function showReport(id) {
+    var response = await fetch("/api/uploads/" + encodeURIComponent(id) + "/report");
+    if (!response.ok) {
+      setStatus("A riport nem kérhető le (HTTP " + response.status + "): " + await readDetail(response), "error");
+      return;
+    }
+    var report = await response.json();
+    monthRows.replaceChildren();
+    categories.replaceChildren();
+    report.months.forEach(function (m) {
+      var row = document.createElement("tr");
+      row.appendChild(cell("td", m.month + " összesen"));
+      row.appendChild(cell("td", fmt(m.income), "num"));
+      row.appendChild(cell("td", fmt(m.expense), "num"));
+      row.appendChild(cell("td", fmt(m.net), "num"));
+      monthRows.appendChild(row);
+
+      // kategóriánként az API csak a nettó összeget adja, ezért két oszlop
+      categories.appendChild(cell("h2", m.month + " kategóriánként"));
+      var table = document.createElement("table");
+      var head = document.createElement("tr");
+      head.appendChild(cell("th", "Kategória"));
+      head.appendChild(cell("th", "Nettó", "num"));
+      var thead = document.createElement("thead");
+      thead.appendChild(head);
+      var tbody = document.createElement("tbody");
+      Object.keys(m.by_category).forEach(function (name) {
+        var tr = document.createElement("tr");
+        tr.appendChild(cell("td", name));
+        tr.appendChild(cell("td", fmt(m.by_category[name]), "num"));
+        tbody.appendChild(tr);
+      });
+      table.appendChild(thead);
+      table.appendChild(tbody);
+      categories.appendChild(table);
+    });
+    reportMeta.textContent = "Pénznem: " + report.currency + " · szabályverzió: " + report.rules_version;
+    show(reportBox, true);
+  }
+})();
+</script>
+</body>
+</html>

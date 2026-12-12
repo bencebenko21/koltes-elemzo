@@ -1,4 +1,4 @@
-"""A SPEC 2. fejezetének három felhasználói folyamata, egy futó példány ellen."""
+"""A SPEC 2. fejezetének három felhasználói folyamata és a kézi teszt oldala, futó példány ellen."""
 
 from helpers import upload, wait_final
 
@@ -108,3 +108,13 @@ def test_3_failure_and_recovery(client, run_id):
         "élelmiszer": "-3000.00",
         "vendéglátás": "-1800.00",
     }
+
+
+def test_4_index_page(client):
+    """A kézi teszt oldala a futó példányban: az image tartalmazza a statikus HTML-fájlt (0015)."""
+    r = client.get("/")
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("text/html")
+    assert "default-src 'none'" in r.headers["content-security-policy"]
+    assert 'enctype="multipart/form-data"' in r.text
+    assert 'id="upload-form"' in r.text
