@@ -90,3 +90,54 @@
 2026-12-12T14:04:55.880Z END   db-backup dev rc=0 0.3s
 2026-12-12T14:04:55.889Z START db-restore --verify-only dev :: scripts/db-restore.sh dev backups/dev-20261212T140455Z.dump --verify-only
 2026-12-12T14:04:57.279Z END   db-restore --verify-only dev rc=0 1.4s
+
+# --- Újrafuttatás a merge után (új klón: ~/m7-friss2, main 0f02845) ---
+2026-12-12T15:05:51.288Z START git clone :: git clone -q https://github.com/bencebenko21/koltes-elemzo.git
+2026-12-12T15:05:52.891Z END   git clone rc=0 0.8s
+2026-12-12T15:05:52.978Z START install-tools :: scripts/install-tools.sh
+2026-12-12T15:05:58.298Z END   install-tools rc=0 6.2s
+2026-12-12T15:05:58.307Z START check-tools M7 (a telepítés után) :: scripts/check-tools.sh M7
+2026-12-12T15:05:59.691Z END   check-tools M7 (a telepítés után) rc=0 1.4s
+2026-12-12T15:05:59.699Z START uv sync :: uv sync -q
+2026-12-12T15:06:00.394Z END   uv sync rc=0 0.7s
+2026-12-12T15:06:00.400Z START cp .env :: cp .env.example .env
+2026-12-12T15:06:00.412Z END   cp .env rc=0 0.0s
+2026-12-12T15:06:00.419Z START sed PGPASSWORD :: sed -i "s/^PGPASSWORD=.*/PGPASSWORD=$(openssl rand -hex 16)/" .env
+2026-12-12T15:06:00.435Z END   sed PGPASSWORD rc=0 0.0s
+2026-12-12T15:06:00.442Z START compose up -d db :: docker compose up -d db
+2026-12-12T15:06:00.842Z END   compose up -d db rc=0 0.4s
+2026-12-12T15:06:00.850Z START pytest :: uv run --env-file .env pytest -q
+2026-12-12T15:06:02.944Z END   pytest rc=1 2.1s
+2026-12-12T15:06:02.951Z START alembic :: uv run --env-file .env alembic upgrade head
+2026-12-12T15:06:03.290Z END   alembic rc=0 0.3s
+2026-12-12T15:06:03.851Z START printf > /tmp/minta.csv :: printf 'date,description,amount\n2026-12-01,Fizetés,450000\n2026-12-02,Bolt,-12345.50\n' > /tmp/minta.csv
+2026-12-12T15:06:03.863Z END   printf > /tmp/minta.csv rc=0 0.0s
+2026-12-12T15:06:03.869Z START curl -F file=@/tmp/minta.csv :: curl -s -w ' HTTP%{http_code}\n' -F file=@/tmp/minta.csv localhost:8000/api/uploads
+2026-12-12T15:06:03.894Z END   curl -F file=@/tmp/minta.csv rc=0 0.0s
+2026-12-12T15:06:05.917Z START állapot :: curl -s -w ' HTTP%{http_code}\n' localhost:8000/api/uploads/949d302e-a7bf-48d2-a756-86255d6e369a
+2026-12-12T15:06:05.938Z END   állapot rc=0 0.0s
+2026-12-12T15:06:05.945Z START report :: curl -s -o /dev/null -w 'HTTP%{http_code}\n' localhost:8000/api/uploads/949d302e-a7bf-48d2-a756-86255d6e369a/report
+2026-12-12T15:06:05.968Z END   report rc=0 0.0s
+2026-12-12T15:06:06.986Z START git status (helyi minta után) :: git status --short; echo ---
+2026-12-12T15:06:07.111Z END   git status (helyi minta után) rc=0 0.0s
+2026-12-12T15:06:28.956Z pytest újra (a db felállása után): 165 passed
+2026-12-12T15:06:28.961Z START get applications :: kubectl --context kind-koltes -n argocd get applications
+2026-12-12T15:06:29.409Z END   get applications rc=0 0.1s
+2026-12-12T15:06:29.568Z START dev health/live :: curl -s localhost:8000/health/live; echo
+2026-12-12T15:06:29.588Z END   dev health/live rc=0 0.0s
+2026-12-12T15:06:29.595Z START printf > /tmp/minta.csv (fürt) :: printf 'date,description,amount\n2026-12-01,Fizetés,450000\n2026-12-02,Bolt,-12345.50\n' > /tmp/minta.csv
+2026-12-12T15:06:29.606Z END   printf > /tmp/minta.csv (fürt) rc=0 0.0s
+2026-12-12T15:06:29.613Z START fürtös minta feltöltés :: curl -s -w ' HTTP%{http_code}\n' -H 'X-Request-ID: readme-minta-1' -F file=@/tmp/minta.csv localhost:8000/api/uploads
+2026-12-12T15:06:29.644Z END   fürtös minta feltöltés rc=0 0.0s
+2026-12-12T15:06:31.665Z START fürtös állapot :: curl -s localhost:8000/api/uploads/a3802575-3e60-4920-98b4-48d9472d07b5; echo
+2026-12-12T15:06:31.689Z END   fürtös állapot rc=0 0.0s
+2026-12-12T15:06:31.696Z START napló request_id :: kubectl --context kind-koltes -n dev logs deploy/api -c api | python3 -c 'import json,sys; [print(l,end="") for l in sys.stdin if json.loads(l).get("request_id")=="readme-minta-1"]' | cut -c1-150
+2026-12-12T15:06:31.785Z END   napló request_id rc=0 0.1s
+2026-12-12T15:06:31.791Z START napló job_id :: kubectl --context kind-koltes -n dev logs deploy/worker | python3 -c 'import json,sys; [print(l,end="") for l in sys.stdin if json.loads(l).get("job_id")=="a3802575-3e60-4920-98b4-48d9472d07b5"]' | cut -c1-150
+2026-12-12T15:06:31.877Z END   napló job_id rc=0 0.1s
+2026-12-12T15:06:31.887Z START git status (a végén) :: git status --short --ignored | grep -v '^!! \(.venv\|.tools\|.env\)' ; echo ---; git status --short | wc -l
+2026-12-12T15:06:31.909Z END   git status (a végén) rc=0 0.0s
+2026-12-12T15:06:40.703Z START friss klón 2: compose down -v
+down exit 0
+2026-12-12T15:06:44.362Z eredeti repó: db healthy
+2026-12-12T15:06:46.929Z eredeti repó pytest kész

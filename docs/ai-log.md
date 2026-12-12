@@ -1475,3 +1475,35 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M7/d2 (újrafuttatás a merge után, az eredeti teszt-DB helyreállítása)
+**Kérés**
+- A merge után az érintett lépések újrafuttatása új klónból: `check-tools.sh M7` a telepítés után, `/tmp/minta.csv`, `get applications`, a fürtös minta, a `git status` tisztasága.
+- Az eredmény az evidence-be kerüljön, külön kis commitban.
+- A végén a friss klón Compose-a `down -v`, az eredeti repóban `up -d db` és pytest.
+
+**Eredmény**
+- **Előtte:** a main `ci` (`48989084680`) zöld, a bot-commit `0f02845` megérkezett, és az Argo 15:05:34Z-kor `Synced/Healthy` a `sha-62f715b`-n.
+- **A négy javítás működik:**
+  - a `check-tools.sh M7` exit 0 a telepítés után;
+  - a `/tmp/minta.csv`: 202, majd `done`;
+  - a `get applications` mindhárom Applicationt `Synced/Healthy`-nek mutatja;
+  - a `git status` a végén 0 sor.
+- **Új, ötödik eltérés:**
+  - A `docker compose up -d db` után azonnal futó pytest exit 1, mert a db még nem fogadott kapcsolatot. Pár mp múlva 165 passed.
+  - Javaslat: `--wait`. Nincs megcsinálva, jóváhagyásra vár.
+- **Compose:**
+  - Az első klón Compose-a a közös `koltes` projektnév miatt az újrafuttatás elején állt le `down -v`-vel, a második klóné a végén.
+  - Az eredeti repóban a db új volume-on fut, a pytest 165 passed.
+
+**Hibák**
+- Nem volt.
+- Az eltérést (versenyhelyzet) a próba találta, nem a kód hibája.
+
+**Ellenőrzés**
+- A kilépési kódok és idők a nyers idővonal második részében.
+- Az idővonal-fájlra a gitleaks: „no leaks found”, és 32 hexás érték sincs benne.
+- Az eredeti repó: `uv run --env-file .env pytest -q`, 165 passed.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

@@ -77,4 +77,28 @@
 4. A fürtös minta is a `/tmp/minta.csv`-t használja, így a repóban nem marad nem követett fájl.
 
 ## Újrafuttatás a merge után
-A javítással érintett lépések egy új klónból: a merge után kerül ide.
+- **Előzmények:**
+  - A javítások a main-en vannak: `62f715b`. A `ci` `48989084680` zöld, a bot-commit `0f02845 deploy(dev): sha-62f715b`.
+  - Az Argo 15:05:34Z-kor `Synced/Healthy` a `0f02845`-ön, az api és a worker a `sha-62f715b…` image-dzsel fut.
+- **A közös Compose-projektnév (`koltes`) miatt** először az első klón Compose-a állt le `docker compose down -v`-vel (csak tesztadat). Utána az új klón (`~/m7-friss2`) saját `.env`-jelszóval indult.
+- **A fürtöt nem töröltük újra:** a javítások nem érintik a `bootstrap.sh`-t.
+- **Nyers idővonal:** [m7-fresh-clone-timeline.txt](m7-fresh-clone-timeline.txt), második rész.
+
+| UTC | Lépés (a javított README szerint) | Kilépés | Eredmény |
+|---|---|---|---|
+| 15:05:51 | `git clone`, `scripts/install-tools.sh` | 0 | `0f02845` |
+| 15:05:58 | `scripts/check-tools.sh M7` **a telepítés után** | **0** | „minden kötelező eszköz megvan M7-ig” (1. javítás ✅) |
+| 15:06:00 | `docker compose up -d db`, majd azonnal `uv run --env-file .env pytest` | **1** | **új eltérés (5.):** a pytest 0,4 mp-cel a db indítása után futott, amikor a PostgreSQL még nem fogadott kapcsolatot; a conftest egyértelmű üzenettel leállt. Néhány mp múlva ugyanez: 165 passed. Az első próbán szerencsés időzítés miatt nem jött elő. |
+| 15:06:03 | `printf … > /tmp/minta.csv`, `curl -F file=@/tmp/minta.csv …` | 0 | 202, `done`, a riport 200 (2. javítás ✅) |
+| 15:06:28 | `kubectl … get applications` | 0 | `koltes-dev`, `koltes-monitoring`, `koltes-prod`: Synced / Healthy (3. javítás ✅) |
+| 15:06:29 | fürtös minta a `/tmp/minta.csv`-vel, `X-Request-ID: readme-minta-1` | 0 | 200, a meglévő azonosító. Ugyanez a tartalom már az első próbán feltöltődött; a README szerint ez a várt válasz. Az API-napló `request_id` szerint 2 sor („feltöltés: existing”). A `job_id` szerinti worker-napló üres: a job 14:04:40Z-kor futott, az a pod a `sha-62f715b` rolloutjával megszűnt. |
+| 15:06:31 | `git status --short` | 0 | **0 sor** (4. javítás ✅); csak ignore-olt fájlok (`.venv/`, `.tools/`, `.env`, cache-ek) |
+
+**Helyreállítás a végén:**
+- Az új klón Compose-a `docker compose down -v`-vel leállt (exit 0).
+- Az eredeti repóban `docker compose up -d db`, a healthcheck `healthy`-ig várva, majd `uv run --env-file .env pytest -q`: **165 passed**.
+- Az eredeti repó helyi `koltes` adatbázisa így üres, új volume-on van; csak tesztadat volt benne.
+
+**Eredmény:**
+- A négy javítás működik.
+- Új, ötödik eltérés: a `docker compose up -d db` nem várja meg, hogy a db kész legyen. Javaslat: `docker compose up -d --wait db` (a db-nek van healthcheckje). Ez külön jóváhagyásra vár.
