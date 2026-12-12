@@ -1334,3 +1334,35 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M7/a (repó-higiénia, leadandók és ellenőrzések táblája)
+**Kérés**
+- Az M7 terve elfogadva.
+- A 8. fejezet pipái a README „Leadandók” táblázatába kerüljenek, mellé az automata ellenőrzések áttekintő táblája.
+- A repó átnézése: titkok, felesleges fájlok, a `backups/` ne kerüljön be, a `.gitignore` legyen rendben.
+- A két merge-commit privát e-mail-címét elfogadjuk; a felhasználó bekapcsolta a két GitHub-beállítást.
+
+**Eredmény**
+- **README, új „Leadandók (SPEC 8)” rész:**
+  - a hét leadandó állapottal és hellyel;
+  - ☐ marad a forráskódnál és a README-nél (a friss klónos próba hátravan), valamint az `architecture.md`-nél.
+- **README, „Automata ellenőrzések és bizonyítékuk” tábla:** 12 ellenőrzés, mindegyiknél a CI-job, a futás ideje és a bizonyíték helye.
+  - A promtool-ellenőrzés bizonyítéka csak az ai-logban van; a tábla ezt ki is mondja.
+- **`.gitignore`:** új sor a `.claude/` mappára. Eddig csak a gép globális ignore-ja tartotta távol a `settings.local.json`-t.
+- **Repó-átnézés:**
+  - a teljes Git-történetben nincs titok;
+  - a `.env`, a `backups/` és a `*.dump` soha nem volt a Gitben;
+  - követett, de ignore-olt fájl nincs.
+- **Privát e-mail-cím:** két GitHub-webes PR-merge-commit (`def80b3`, `ea09b84`) szerzője a felhasználó privát címe. Elfogadjuk, a történetet nem írjuk át.
+
+**Hibák**
+- A tábla első változata a promtool-ellenőrzésnél az M5 evidence-re hivatkozott, pedig ott nincs promtool-kimenet. Javítva: az ai-logra hivatkozik.
+
+**Ellenőrzés**
+- `.tools/bin/gitleaks git --redact .`: „no leaks found”.
+- `.tools/bin/gitleaks dir --redact .`: 1 találat, a helyi, ignore-olt `.env` 8. sora (a fejlesztői DB-jelszó). Csak a fájlnevet és a szabályt néztem meg.
+- `git check-ignore -v`: a `.claude/settings.local.json` és a `backups/` ignore-olt.
+- `uv run ruff check . && uv run ruff format --check .`: OK.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

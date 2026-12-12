@@ -257,6 +257,33 @@ scripts/db-stats.sh dev                                    # táblánként sorsz
   ```
 - Az eszközök verziója és checksumja: [scripts/versions.env](scripts/versions.env); döntés: [docs/decisions/0009-titokkezeles-es-biztonsagi-vizsgalat.md](docs/decisions/0009-titokkezeles-es-biztonsagi-vizsgalat.md).
 
+## Leadandók (SPEC 8)
+| Leadandó | Állapot | Hol |
+|---|---|---|
+| forráskód és telepítési konfiguráció | ☐ friss klónos próba hátravan (M7) | `src/`, `migrations/`, `rules/`, `Dockerfile`, `compose.yaml`, `deploy/`, `scripts/`, `.github/workflows/` |
+| README: működés és reprodukció | ☐ friss klónos próba hátravan (M7) | ez a fájl |
+| `docs/architecture.md` és `docs/decisions/` | ☐ az `architecture.md` hátravan (M7); a döntések megvannak | [docs/decisions/](docs/decisions/) (0001–0014) |
+| automata ellenőrzések bizonyítékai | ✅ | lásd az alábbi táblát |
+| megfigyelhetőségi eredmények (képernyőképek, SLO mérés) | ✅ | [M5 bizonyíték](docs/evidence/m5-observability.md) 3. és 5. rész, [képernyőkép](docs/evidence/m5-dashboard.png), [m5-loadtest/](docs/evidence/m5-loadtest/), [M6](docs/evidence/m6-recovery.md) 2. rész, [0013](docs/decisions/0013-slo-sli-meres.md) |
+| kipróbált helyreállítási eljárás | ✅ | [M6 bizonyíték](docs/evidence/m6-recovery.md), [Helyreállítás](#helyreállítás), [M4 rollback](docs/evidence/m4-release-rollback.md) 4. rész, [0014](docs/decisions/0014-helyreallitas.md) |
+| `docs/ai-log.md` | ✅ | [docs/ai-log.md](docs/ai-log.md) |
+
+### Automata ellenőrzések és bizonyítékuk
+| Ellenőrzés | Hol fut | Mikor | Bizonyíték |
+|---|---|---|---|
+| unit- és integrációs tesztek (pytest, valódi PostgreSQL) | `ci` → `test` | minden push és PR | [M2](docs/evidence/m2-kubernetes.md) 1–2. rész, [M3](docs/evidence/m3-security.md) 1. rész |
+| lint és formázás (ruff) | `ci` → `test` | minden push és PR | ugyanott |
+| Prometheus-konfiguráció, SLO-szabályok, dashboard-lekérdezések (promtool) | `ci` → `test` (`scripts/check-monitoring.sh`) | minden push és PR | [0013](docs/decisions/0013-slo-sli-meres.md); csak az [ai-log](docs/ai-log.md) M5/b–d1 bejegyzéseiben (külön evidence nincs) |
+| E2E a Compose-stack ellen | `ci` → `e2e` | minden push és PR | [M2](docs/evidence/m2-kubernetes.md) 2. rész, [M3](docs/evidence/m3-security.md) 1. rész |
+| E2E a fürtben futó dev és prod ellen | helyben, `E2E_BASE_URL=… uv run pytest e2e` | kiadás és kísérlet után | [M1](docs/evidence/m1-gitops.md), [M4](docs/evidence/m4-release-rollback.md), [M5](docs/evidence/m5-observability.md) 5. rész, [M6](docs/evidence/m6-recovery.md) |
+| Trivy: kritikus, javítható hibánál a build elbukik | `ci` → `image` | minden push és PR | [M3](docs/evidence/m3-security.md) 1. rész; a bukás: 4. rész (régi alap-image, exit 1) |
+| SBOM (Syft, SPDX JSON) artifactként | `ci` → `image` | minden push és PR | [M3](docs/evidence/m3-security.md) 3. rész, [minta](docs/evidence/m3-sbom.spdx.json) |
+| a külső image-ek (Postgres, Prometheus, Grafana) Trivy-vizsgálata, nem blokkoló | `ci` → `external-images` | push és PR | [M5](docs/evidence/m5-observability.md) 2. rész, [0012](docs/decisions/0012-prometheus-monitoring.md) |
+| titokkeresés (gitleaks) | `secrets` | minden push és PR | [M3](docs/evidence/m3-security.md) 1. és 4. rész |
+| az eszközök checksum-ellenőrzése | `scripts/install-tools.sh` | minden telepítéskor | [M3](docs/evidence/m3-security.md) 4. rész |
+| kiadás: a tag a main-en van, az image létezik, Trivy-újravizsgálat | `ci` → `release` | `v*` tag | [M4](docs/evidence/m4-release-rollback.md) 2–3. rész |
+| GitOps: dev-telepítés a main-ről, prod a tagről | `ci` → `deploy-dev`, `deploy-prod`, majd Argo CD | main push, `v*` tag | [M1](docs/evidence/m1-gitops.md), [M4](docs/evidence/m4-release-rollback.md) |
+
 ## Dokumentáció
 - Döntések: [docs/decisions/](docs/decisions/)
 - AI-napló: [docs/ai-log.md](docs/ai-log.md)

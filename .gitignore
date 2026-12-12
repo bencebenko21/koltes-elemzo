@@ -19,3 +19,6 @@ sbom*.json
 
 # Helyi eszközök (scripts/install-tools.sh)
 .tools/
+
+# Claude Code helyi beállításai (pl. settings.local.json)
+.claude/
