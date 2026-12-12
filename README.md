@@ -7,12 +7,12 @@ Követelmények: [SPEC.md](SPEC.md). Állapot: **M6 kész**: worker-összeomlás
 
 ## Előfeltételek
 - Linux vagy WSL2, `git`, [`uv`](https://docs.astral.sh/uv/), Docker Compose (a teszt-adatbázishoz), `openssl`
-- A további mérföldkövekhez szükséges eszközök: `scripts/check-tools.sh M7`
+- A további eszközöket (kind, kubectl, trivy, syft, gitleaks) a `scripts/install-tools.sh` telepíti, lásd lent. Ellenőrzés a telepítés után: `scripts/check-tools.sh M7`. Előtte hiányt jelez és 1-gyel lép ki.
 
 ## Telepítés és ellenőrzés
 ```bash
 scripts/install-tools.sh       # rögzített kind, kubectl, trivy, syft, gitleaks a .tools/bin alá (checksummal)
-scripts/check-tools.sh M3      # kötelező eszközök M3-ig
+scripts/check-tools.sh M7      # minden kötelező eszköz megvan (az install-tools.sh után)
 uv python install 3.12         # ha a Python 3.12 hiányzik
 uv sync                        # virtuális környezet és függőségek (uv.lock szerint)
 
@@ -39,9 +39,10 @@ uv run --env-file .env python -m koltes.worker              # worker (másik ter
 ```
 - Fejlesztéshez újratöltéssel: `uv run --env-file .env uvicorn koltes.api:app --reload` (a uvicorn saját, nem JSON naplójával).
 - Metrikák: `curl localhost:8000/metrics` (API) és `curl localhost:9100/metrics` (worker). A naplósorok JSON-ok; a mezők és a metrikák leírása: `docs/decisions/0011`.
-Kipróbálás (az oldal a `/` címen egy feltöltő űrlap is):
+Kipróbálás (az oldal a `/` címen egy feltöltő űrlap is). A mintafájl a `/tmp`-be kerül, nem a repóba:
 ```bash
-curl -F file=@adat.csv localhost:8000/api/uploads           # 202 {"id": "...", "status": "queued"}
+printf 'date,description,amount\n2026-12-01,Fizetés,450000\n2026-12-02,Bolt,-12345.50\n' > /tmp/minta.csv
+curl -F file=@/tmp/minta.csv localhost:8000/api/uploads     # 202 {"id": "...", "status": "queued"}
 curl localhost:8000/api/uploads/<id>                        # állapot és soronkénti hibák
 curl localhost:8000/api/uploads/<id>/report                 # havi összesítő (csak done állapotban)
 curl localhost:8000/health/ready                            # 200, ha az adatbázis elérhető, különben 503
@@ -119,7 +120,8 @@ Kell hozzá: Docker. A `kind` és a `kubectl` rögzített verzióját a script t
 ```bash
 scripts/bootstrap.sh            # fürt + Argo CD + dev és prod (namespace, DB-Secret, Application) + monitoring; többször is futtatható
 export PATH="$PWD/.tools/bin:$PATH"
-kubectl --context kind-koltes -n argocd get applications             # koltes-dev, koltes-prod: Synced / Healthy
+# az Argo CD első szinkronja a bootstrap után kb. 3 perc (mért: 2 perc 56 mp); addig Progressing
+kubectl --context kind-koltes -n argocd get applications             # koltes-dev, koltes-prod, koltes-monitoring: Synced / Healthy
 kubectl --context kind-koltes -n dev get pods                         # db-0, api, worker: Running
 kubectl --context kind-koltes -n dev port-forward svc/api 8000:80    # másik terminálban:
 curl localhost:8000/health/live
@@ -151,8 +153,8 @@ Ingress nincs (SPEC 9.7): minden szolgáltatás `kubectl port-forward`-dal érhe
 
 Minta-feltöltés a dev ellen (a dev API port-forwardja mellett), saját kérés-azonosítóval:
 ```bash
-printf 'date,description,amount\n2026-12-01,Fizetés,450000\n2026-12-02,Bolt,-12345.50\n' > minta.csv
-curl -s -H 'X-Request-ID: readme-minta-1' -F file=@minta.csv localhost:8000/api/uploads
+printf 'date,description,amount\n2026-12-01,Fizetés,450000\n2026-12-02,Bolt,-12345.50\n' > /tmp/minta.csv
+curl -s -H 'X-Request-ID: readme-minta-1' -F file=@/tmp/minta.csv localhost:8000/api/uploads
 # {"id":"<id>","status":"queued"}   (azonos tartalom újrafeltöltése: 200 a meglévő azonosítóval)
 curl -s localhost:8000/api/uploads/<id>          # status: done (vagy failed, soronkénti hibákkal)
 curl -s localhost:8000/api/uploads/<id>/report   # havi összesítő, csak done állapotban

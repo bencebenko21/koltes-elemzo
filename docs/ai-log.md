@@ -1432,3 +1432,46 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M7/d (próba friss klónból, a README javításai)
+**Kérés**
+- Előfeltételek, ebben a sorrendben:
+  1. a képernyőkép;
+  2. a dev és a prod mentése;
+  3. zöld Docker Hub;
+  4. csak utána `kind delete cluster --name koltes` és `docker compose down -v`.
+- Ha a próba külső okból akad el, ne rögtönözzek, hanem jelezzem.
+- Az idővonal kerüljön az evidence-be, jelszó nélkül.
+- Négy README-javítás.
+- A merge után az érintett lépések újrafuttatása új klónból.
+- A CLAUDE.md-be egy sor: minden válasz magyarul.
+
+**Eredmény**
+- **Előkészítés:**
+  - a mentések a `--verify-only`-val egyeztek;
+  - a dockerstatus zöld, a 6 image manifestje elérhető, a pull-limit 100/100;
+  - a két romboló parancs exit 0-val futott.
+- **Friss klón** (`~/m7-friss`, `main` `31359af`): a README szerint 6 perc 55 mp alatt minden fut.
+  - 165 teszt, Compose E2E, `bootstrap.sh` (124,5 mp);
+  - az Argo első szinkronja 2 perc 56 mp;
+  - dev és prod E2E 3 + 3;
+  - 5/5 target `up`;
+  - Grafana-belépés, `check-monitoring.sh`, mentés és `--verify-only`.
+- **Négy eltérés a README-től:**
+  1. A `check-tools.sh M7` a telepítés előtt exit 1.
+  2. Az `adat.csv` nem létezik (a `curl` exit 26).
+  3. Nem szerepelt a 3 perces várakozás és a `koltes-monitoring`.
+  4. A `minta.csv` a repóban maradt.
+- A README-ben mind a négy javítva. Evidence: `docs/evidence/m7-fresh-clone.md`, a nyers idővonal: `m7-fresh-clone-timeline.txt`.
+- A CLAUDE.md Munkamód részében új sor a magyar nyelvű válaszokról.
+
+**Hibák**
+- Nem jelentős: a `kind` nincs a PATH-on, ezért első hívásra „command not found” jött. A `.tools/bin/kind` működött.
+- **A közös Compose-projektnév (`koltes`) miatt** a friss klón újra létrehozta a `koltes_pgdata` volume-ot a saját `.env`-jelszavával. Az eredeti repó `.env`-je ehhez nem illik. A tervezett megoldás az M7/d végén: `down -v`, majd az eredeti repóban a db újraindítása.
+
+**Ellenőrzés**
+- A lépések kilépési kódja és ideje az idővonalban.
+- Az idővonal-fájlra a gitleaks „no leaks found”, 32 hexás érték nincs benne.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

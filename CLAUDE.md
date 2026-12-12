@@ -7,6 +7,7 @@ WSL2 (Linux). A repo a Linux fájlrendszerben van, nem a `/mnt/c` alatt.
 
 ## Munkamód
 - A felhasználó nem ír kódot, de minden változtatást átnéz. Magyarul, röviden magyarázz.
+- Minden válasz magyar nyelvű; a kód, a parancsok és a fájlnevek maradhatnak eredetiben.
 - Egyszerre egy mérföldkő egy kis szelete. Előbb terv, jóváhagyás után kód.
 - A legegyszerűbb megoldást válaszd. Új függőség vagy eszköz csak indoklással.
 - "Kész" csak lefuttatott ellenőrzés után: mutasd a parancsot és a kimenetét.
