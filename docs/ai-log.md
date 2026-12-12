@@ -1214,3 +1214,52 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M6/c (mentés és visszaállítás: `TRUNCATE` a deven, prod `--verify-only`)
+
+**Kérés**
+- Mentés, szándékos adatvesztés (`TRUNCATE`, operátori hiba) és visszaállítás a deven, a worker leállítva.
+- Darabszám és ellenőrzőösszeg a mentéskor, a törlés után és a visszaállítás után.
+- Az evidence pontosan sorolja fel, mi veszett el.
+- **Feltételek:**
+  - a romboló lépések előtt a kontextus és a névtér kiírása és ellenőrzése, a `TRUNCATE` explicit `-n dev`-vel, és csak 0-nál több sor esetén;
+  - a `db-restore.sh` romboló módja a prodot külön kapcsoló nélkül utasítsa vissza (hozzáadni, tesztelni);
+  - az Argo állapota a szüneteltetés előtt, közben és után.
+- A romboló visszatöltést a felhasználó futtatja. A prodon csak mentés és `--verify-only`.
+
+**Eredmény**
+- **`scripts/db-restore.sh`:**
+  - kiírja a kontextust, a namespace-t és a módot;
+  - a prod romboló visszatöltéséhez `--allow-prod` kell, enélkül 1-gyel kilép, mielőtt bármit csinálna;
+  - a hibás vagy túl sok argumentum 2-es kilépés.
+- **Dev:**
+  - jelölő (`b3b38b81-…`), mentés (`dev-20261212T105444Z.dump`, 27 MB), `--verify-only`: 2279 / `1edb9f65…`, 979 003 / `8e8ef543…`;
+  - 2 feltöltés a mentés után; a régi sorok ellenőrzőösszege a kettő nélkül a mentésével azonos;
+  - ellenőrzött `TRUNCATE` 10:55:31.7Z-kor → 0 / 0;
+  - Argo-szünet, api és worker scale 0;
+  - a felhasználó visszatöltése 10:57:23Z–10:57:28Z, kilépési kód 0 → 2279 / `1edb9f65…`, 979 003 / `8e8ef543…`, egyezik;
+  - az írók vissza (10:59:18Z ready), `kubectl apply -f deploy/argocd/app-dev.yaml` → `automated` `{prune, selfHeal}`, `Synced Healthy`, az élő `spec` egyezik a Gittel;
+  - a jelölő visszajött, a riportja bájtra azonos (`cmp -s`); a két elveszett feltöltés `404`; dev E2E 3 passed.
+- **Elveszett:** pontosan `c0331ea4-…` és `3386d854-…`, 2 feltöltés és 2 tétel.
+- **RPO és RTO:** RPO kb. 47 mp; az RTO technikai része kb. 10 mp, a teljes idő 3 perc 54 mp (a kézi lépésekkel).
+- **Prod:** `prod-20261212T105947Z.dump` (11 276 bájt), `--verify-only`: 27 / `13e8bbfa…`, 83 / `5508b7fc…`, egyezik. Az ideiglenes DB nem maradt meg, a `koltes-prod` `Synced Healthy`.
+- Az evidence 3. része és a 0014 „Mentés és visszaállítás” része elkészült.
+
+**Hibák**
+- **A WSL helyi órája** a szüneteltetés naplójában kb. 0,4 mp-et ugrott vissza; ezt jeleztem.
+- **Előre jelzett hivatkozás:** a 0014 első változata egy még nem létező README-részre hivatkozott, jövő időre javítottam.
+- **A visszatöltés naplója** (`backups/m6c-restore.log`) a `tee` miatt 644-es jogú. Csak a kimenetet tartalmazza, adatot nem, és gitignore-olt.
+
+**Ellenőrzés**
+- **A védelem tesztje** üres próbafájllal, nem rombolóan:
+  - prod kapcsoló nélkül: 1, elutasítva;
+  - prod `--allow-prod`: a futó podok miatt 1;
+  - dev: a futó podok miatt 1;
+  - két kapcsoló vagy rossz kapcsoló: 2.
+- `scripts/db-stats.sh dev` a mentéskor (a mentésből), a törlés előtt, a törlés után és a visszatöltés után.
+- Az Argo állapota a szüneteltetés előtt, közben (az írók futása alatt és leállítva) és után; a Git–élő `spec` összevetése.
+- `E2E_BASE_URL=http://localhost:18001 uv run pytest e2e -q`: 3 passed.
+- A port-forwardomat a végén leállítottam.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->

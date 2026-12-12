@@ -453,3 +453,292 @@ idő (UTC)  sli_b    burn_b   sli_a    burn_a   up_worker
 - **Az SLO-sor stat-paneljei** a kiválasztott időtartamra (`$__range`) számolnak.
   - A 10:27:00–10:46:30 ablakban ugyanazokat a jobokat látják, mint a mérés, mert az ablakon kívül nem volt feldolgozás.
   - A mérési ablak pontosan: 10:28:30–10:41:10 UTC (`from=1797071310000&to=1797072070000`).
+
+## 3. Mentés és visszaállítás: szándékos adatvesztés `TRUNCATE`-tel a deven (M6/c), 2026-12-12
+- **Forgatókönyv:** operátori hiba, egy véletlen `TRUNCATE uploads CASCADE` a dev adatbázisban, nem PVC-törlés.
+- **Engedély:** a felhasználó a romboló lépést jóváhagyta. A romboló visszatöltést ő futtatta, és ő írta be a megerősítést.
+- **A prodon** csak mentés és nem romboló `--verify-only` futott.
+- **A `scripts/db-restore.sh` romboló módja** (az M6/c-ben bővítve):
+  - kiírja a kontextust és a namespace-t;
+  - a prod namespace-t csak a külön `--allow-prod` kapcsolóval fogadja el;
+  - nem indul, ha api- vagy worker-pod fut;
+  - a namespace nevének beírását kéri.
+- **A védelem tesztje** üres próbafájllal, nem rombolóan:
+  ```
+  $ scripts/db-restore.sh prod <üres próbafájl> </dev/null
+  HIBA: a prod adatbázis romboló visszatöltéséhez a --allow-prod kapcsoló kell.
+  exit=1
+  $ scripts/db-restore.sh prod <üres próbafájl> --allow-prod </dev/null
+  kontextus: kind-koltes, namespace: prod, mód: --allow-prod
+  HIBA: a prod namespace-ben még fut api vagy worker, előbb állítsd le őket: …
+  exit=1
+  $ scripts/db-restore.sh prod <üres próbafájl> --verify-only --allow-prod
+  Használat: scripts/db-restore.sh <namespace> <fájl> [--verify-only | --allow-prod]
+  exit=2
+  ```
+
+### Lépések, nyers kimenetek (UTC)
+**0. Kontextus és Argo a szüneteltetés előtt:**
+```
+$ kubectl config get-contexts kind-koltes
+CURRENT   NAME          CLUSTER       AUTHINFO      NAMESPACE
+*         kind-koltes   kind-koltes   kind-koltes   
+API szerver: https://127.0.0.1:40699
+== Argo és podok (a szüneteltetés előtt), 2026-12-12T10:54:29.486Z
+syncPolicy: {"automated":{"prune":true,"selfHeal":true},"syncOptions":["CreateNamespace=true"]}
+koltes-dev   Synced   Healthy   04b0c5ff690d076421bd15400da9970f1f81edd1
+api-5c6894f6b8-rgkzj      true   1     2026-12-11T22:37:49Z
+db-0                      true   3     2026-12-09T20:24:36Z
+worker-65c67ff4b7-rbngc   true   0     2026-12-12T10:34:30Z
+```
+**1. Jelölő feltöltés a mentés előtt** (fiktív, 2 sor):
+```
+2026-12-12T10:54:38.456Z
+{"id":"b3b38b81-a92c-48ab-9faa-8393e734e1e8","status":"queued"}
+{"id":"b3b38b81-a92c-48ab-9faa-8393e734e1e8","status":"done","attempts":1,"rules_version":1,"created_at":"2026-12-12T10:54:38.466397+00:00","errors":[]}
+{"upload_id":"b3b38b81-a92c-48ab-9faa-8393e734e1e8","rules_version":1,"currency":"HUF","months":[{"month":"2026-12","income":"5000.00","expense":"123.45","net":"4876.55","by_category":{"egyéb":"4876.55"}}]}
+riport sha256: 22133cf86ecbb7b61698584f125c6b2a5922678dbf78a61c2d01f3c53440486b
+```
+**2. Mentés és ellenőrzés.** A mentéskori darabszámokat és ellenőrzőösszegeket a mentésből visszatöltött ideiglenes adatbázis adja:
+```
+$ scripts/db-backup.sh dev
+OK   mentés: /home/bence/Code/koltes-elemzo/backups/dev-20261212T105444Z.dump
+     namespace: dev, kezdés: 2026-12-12T10:54:44Z, vége: 2026-12-12T10:54:47Z
+     méret: 27075738 bájt, jogosultság: 600
+     sha256: 7b02850c6d55f3500c2f612978660900afabd02f2622362133b3777d644d5ddc
+     táblaadat-bejegyzések: 3
+     a mentés tartalma (sorszám, ellenőrzőösszeg): scripts/db-restore.sh dev /home/bence/Code/koltes-elemzo/backups/dev-20261212T105444Z.dump --verify-only
+$ scripts/db-restore.sh dev /home/bence/Code/koltes-elemzo/backups/dev-20261212T105444Z.dump --verify-only
+kontextus: kind-koltes, namespace: dev, mód: --verify-only
+mentés: /home/bence/Code/koltes-elemzo/backups/dev-20261212T105444Z.dump
+sha256: 7b02850c6d55f3500c2f612978660900afabd02f2622362133b3777d644d5ddc
+NOTICE:  database "koltes_restore_check" does not exist, skipping
+== a mentés tartalma (ideiglenes adatbázis: koltes_restore_check)
+uploads 2279 1edb9f65ae488c3bbc19bd192f91f15c
+transactions 979003 8e8ef54348ab339a53e51dc1d9bfb356
+alembic_version 1 3cbb53ae3485d46443b969ffd1937453
+legutobbi_feltoltes 2026-12-12T10:54:38.466397Z
+== az élő adatbázis most
+uploads 2279 1edb9f65ae488c3bbc19bd192f91f15c
+transactions 979003 8e8ef54348ab339a53e51dc1d9bfb356
+alembic_version 1 3cbb53ae3485d46443b969ffd1937453
+legutobbi_feltoltes 2026-12-12T10:54:38.466397Z
+OK   a mentés visszatölthető; az ideiglenes adatbázist törlöm
+```
+**3. A mentés után két új feltöltés.** Ezek a szándékos veszteség:
+```
+2026-12-12T10:55:05.175Z {"id":"c0331ea4-9492-410b-817c-102c84677487","status":"queued"}
+2026-12-12T10:55:05.193Z {"id":"3386d854-2674-47f2-9c5a-fee74521889a","status":"queued"}
+== a mentés óta létrejött feltöltések (created_at > a mentés legutóbbi feltöltése, 10:54:38.466397Z)
+c0331ea4-9492-410b-817c-102c84677487|done|1|2026-12-12T10:55:05.183777Z|1
+3386d854-2674-47f2-9c5a-fee74521889a|done|1|2026-12-12T10:55:05.201139Z|1
+== db-stats a törlés előtt
+uploads 2281 2d66af704cec78cb5040ef763983be65
+transactions 979005 28556b15a670abef88c1bb81af0efdf2
+alembic_version 1 3cbb53ae3485d46443b969ffd1937453
+legutobbi_feltoltes 2026-12-12T10:55:05.201139Z
+```
+A régi sorok a mentés óta nem változtak: a két új feltöltés nélkül az ellenőrzőösszeg megegyezik a mentésével.
+```
+uploads_a_ket_uj_nelkul 2279 1edb9f65ae488c3bbc19bd192f91f15c
+transactions_a_ket_uj_nelkul 979003 8e8ef54348ab339a53e51dc1d9bfb356
+```
+**4. Ellenőrzött `TRUNCATE`** (explicit `--context kind-koltes -n dev`; csak akkor fut, ha a pod a `dev` namespace-ben van, és az `uploads` sorszáma > 0):
+```
+== ellenőrzés a TRUNCATE előtt, 2026-12-12T10:55:31.483Z
+kontextus: kind-koltes (https://127.0.0.1:40699), namespace: dev
+a db-0 pod namespace-e: dev; uploads sorok: 2281
+$ kubectl --context kind-koltes -n dev exec db-0 -c postgres -- psql … -c 'TRUNCATE uploads CASCADE'
+TRUNCATE indul: 2026-12-12T10:55:31.732Z
+NOTICE:  truncate cascades to table "transactions"
+TRUNCATE TABLE
+TRUNCATE vége: 2026-12-12T10:55:31.869Z
+== db-stats a törlés után
+uploads 0 -
+transactions 0 -
+alembic_version 1 3cbb53ae3485d46443b969ffd1937453
+legutobbi_feltoltes -
+```
+**5. Argo-szünet és az írók leállítása:**
+```
+$ curl -s -w ' HTTP %{http_code}' localhost:18001/api/uploads/b3b38b81-a92c-48ab-9faa-8393e734e1e8
+{"detail":"ismeretlen feltöltés"} HTTP 404
+kontextus: kind-koltes, namespace: argocd (Application koltes-dev)
+$ kubectl -n argocd patch application koltes-dev --type json -p '[{"op":"remove","path":"/spec/syncPolicy/automated"}]'   # 2026-12-12T10:55:41.575Z
+application.argoproj.io/koltes-dev patched
+== Argo és podok (szünet, az írók még futnak), 2026-12-12T10:55:41.129Z
+syncPolicy: {"syncOptions":["CreateNamespace=true"]}
+koltes-dev   Synced   Healthy   04b0c5ff690d076421bd15400da9970f1f81edd1
+api      1     1
+worker   1     1
+api-5c6894f6b8-rgkzj      true   2026-12-11T22:37:49Z
+db-0                      true   2026-12-09T20:24:36Z
+worker-65c67ff4b7-rbngc   true   2026-12-12T10:34:30Z
+$ kubectl -n dev scale deploy/api deploy/worker --replicas=0   # 2026-12-12T10:55:41.394Z
+deployment.apps/api scaled
+deployment.apps/worker scaled
+pod/api-5c6894f6b8-rgkzj condition met
+pod/worker-65c67ff4b7-rbngc condition met
+írók leálltak: 2026-12-12T10:55:42.973Z
+== Argo és podok (szünet, írók leállítva (20 mp-cel később)), 2026-12-12T10:56:02.978Z
+syncPolicy: {"syncOptions":["CreateNamespace=true"]}
+koltes-dev   OutOfSync   Healthy   04b0c5ff690d076421bd15400da9970f1f81edd1
+api      0     <none>
+worker   0     <none>
+db-0   true   2026-12-09T20:24:36Z
+```
+- A szüneteltetés alatt a `koltes-dev` `OutOfSync`, de nem állította vissza a replikákat, mert az `automated` (`selfHeal`) ki volt kapcsolva.
+- A helyi (WSL) óra itt is kb. 0,4 mp-et ugrott vissza (10:55:41.575Z, majd 10:55:41.129Z); a sorrend a kimenet sorrendje.
+
+**6. Romboló visszatöltés.** A felhasználó futtatta a saját termináljában, a kilépési kód 0. A napló (`backups/m6c-restore.log`, gitignore-olt) tartalma:
+```
+$ scripts/db-restore.sh dev backups/dev-20261212T105444Z.dump 2>&1 | tee backups/m6c-restore.log
+kontextus: kind-koltes, namespace: dev, mód: romboló visszatöltés
+mentés: backups/dev-20261212T105444Z.dump
+sha256: 7b02850c6d55f3500c2f612978660900afabd02f2622362133b3777d644d5ddc
+FIGYELEM: a dev adatbázis tartalma a mentésre cserélődik; ami a mentés után került be, elveszik.
+A folytatáshoz írd be a namespace nevét (dev): OK   visszatöltve (dev), kezdés: 2026-12-12T10:57:23Z, vége: 2026-12-12T10:57:28Z
+== az élő adatbázis a visszatöltés után
+uploads 2279 1edb9f65ae488c3bbc19bd192f91f15c
+transactions 979003 8e8ef54348ab339a53e51dc1d9bfb356
+alembic_version 1 3cbb53ae3485d46443b969ffd1937453
+legutobbi_feltoltes 2026-12-12T10:54:38.466397Z
+```
+A megerősítést (`dev`) a felhasználó írta be; a napló a beírt szöveget nem tartalmazza, ezért áll a prompt után közvetlenül az `OK` sor.
+
+**7. Ellenőrzés, az írók visszaállítása, Argo a Gitből:**
+```
+$ scripts/db-stats.sh dev      # 10:59:03Z
+uploads 2279 1edb9f65ae488c3bbc19bd192f91f15c
+transactions 979003 8e8ef54348ab339a53e51dc1d9bfb356
+alembic_version 1 3cbb53ae3485d46443b969ffd1937453
+legutobbi_feltoltes 2026-12-12T10:54:38.466397Z
+== az elveszett feltöltések a visszatöltés után
+0
+== Argo és podok (szünet, visszatöltés után, írók még állnak), 2026-12-12T10:59:14.879Z
+syncPolicy: {"syncOptions":["CreateNamespace=true"]}
+koltes-dev   OutOfSync   Healthy   04b0c5ff690d076421bd15400da9970f1f81edd1
+api      0     <none>
+worker   0     <none>
+db-0   true   2026-12-09T20:24:36Z
+$ kubectl -n dev scale deploy/api deploy/worker --replicas=1   # 2026-12-12T10:59:15.173Z
+deployment.apps/api scaled
+deployment.apps/worker scaled
+Waiting for deployment "api" rollout to finish: 0 of 1 updated replicas are available...
+deployment "api" successfully rolled out
+deployment "worker" successfully rolled out
+írók ready: 2026-12-12T10:59:18.459Z
+== Argo és podok (szünet, írók visszaállítva), 2026-12-12T10:59:18.461Z
+syncPolicy: {"syncOptions":["CreateNamespace=true"]}
+koltes-dev   Synced   Healthy   04b0c5ff690d076421bd15400da9970f1f81edd1
+api      1     1
+worker   1     1
+api-5c6894f6b8-brjqv      true   2026-12-12T10:59:15Z
+db-0                      true   2026-12-09T20:24:36Z
+worker-65c67ff4b7-wpzbt   true   2026-12-12T10:59:15Z
+$ kubectl apply -f deploy/argocd/app-dev.yaml   # 2026-12-12T10:59:25.700Z
+application.argoproj.io/koltes-dev configured
+== Argo és podok (a Gitből visszaállítva), 2026-12-12T10:59:25.995Z
+syncPolicy: {"automated":{"prune":true,"selfHeal":true},"syncOptions":["CreateNamespace=true"]}
+koltes-dev   Synced   Healthy   04b0c5ff690d076421bd15400da9970f1f81edd1
+api      1     1
+worker   1     1
+api-5c6894f6b8-brjqv      true   2026-12-12T10:59:15Z
+db-0                      true   2026-12-09T20:24:36Z
+worker-65c67ff4b7-wpzbt   true   2026-12-12T10:59:15Z
+élő spec = Git (deploy/argocd/app-dev.yaml)
+```
+**8. A jelölő, az elveszett feltöltések és a dev E2E:**
+```
+2026-12-12T10:59:34.977Z
+$ curl -s localhost:18001/api/uploads/b3b38b81-a92c-48ab-9faa-8393e734e1e8
+{"id":"b3b38b81-a92c-48ab-9faa-8393e734e1e8","status":"done","attempts":1,"rules_version":1,"created_at":"2026-12-12T10:54:38.466397+00:00","errors":[]}
+riport sha256 előtte: 22133cf86ecbb7b61698584f125c6b2a5922678dbf78a61c2d01f3c53440486b
+riport sha256 utána:  22133cf86ecbb7b61698584f125c6b2a5922678dbf78a61c2d01f3c53440486b
+a riport bájtra azonos (cmp -s)
+$ curl -s -w ' HTTP %{http_code}' localhost:18001/api/uploads/c0331ea4-9492-410b-817c-102c84677487
+{"detail":"ismeretlen feltöltés"} HTTP 404
+$ curl -s -w ' HTTP %{http_code}' localhost:18001/api/uploads/3386d854-2674-47f2-9c5a-fee74521889a
+{"detail":"ismeretlen feltöltés"} HTTP 404
+$ curl -s localhost:18001/health/live
+{"status":"ok","commit":"543b3ded91df767e07e1584e253125253c7dfe1e"}
+$ E2E_BASE_URL=http://localhost:18001 uv run pytest e2e -q
+...                                                                      [100%]
+3 passed in 4.13s
+```
+
+### Számok a három időpontban
+| | uploads | ellenőrzőösszeg | transactions | ellenőrzőösszeg |
+|---|---|---|---|---|
+| mentéskor (10:54:44Z, a mentésből) | 2279 | `1edb9f65…` | 979 003 | `8e8ef543…` |
+| a törlés előtt (10:55:05Z után) | 2281 | `2d66af70…` | 979 005 | `28556b15…` |
+| a törlés után (10:55:31Z) | 0 | – | 0 | – |
+| a visszatöltés után (10:57:28Z) | **2279** | **`1edb9f65…`** | **979 003** | **`8e8ef543…`** |
+
+A visszatöltés után minden tábla sorszáma és ellenőrzőösszege megegyezik a mentéskorival, az `alembic_version` (`3cbb53ae…`) végig változatlan.
+
+### Ami elveszett a mentés és a törlés között
+Pontosan két feltöltés a tételeivel. A mentés legutóbbi feltöltése 10:54:38.466397Z, a törlés 10:55:31.732Z:
+
+| id | X-Request-ID | created_at (UTC) | állapot | tételek |
+|---|---|---|---|---|
+| `c0331ea4-9492-410b-817c-102c84677487` | `m6c-elveszo-1` | 2026-12-12T10:55:05.183777Z | `done`, attempts 1 | 1 |
+| `3386d854-2674-47f2-9c5a-fee74521889a` | `m6c-elveszo-2` | 2026-12-12T10:55:05.201139Z | `done`, attempts 1 | 1 |
+
+- Összesen 2 `uploads` sor és 2 `transactions` sor. Ez pontosan a különbség: 2281 − 2279 és 979 005 − 979 003.
+- Más nem veszett el és nem változott: a régi sorok ellenőrzőösszege a két feltöltés nélkül a mentésével azonos.
+- A visszatöltés után mindkettő `404` az API-n, és 0 sor a DB-ben.
+- A felhasználó ezeket újra feltölthetné: a duplikáció-szűrés (`sha256`) ilyenkor új feltöltést hozna létre, mert a sor már nincs meg.
+
+### RPO és RTO (ebben a próbában)
+- **RPO:** a mentés (10:54:44Z) és a törlés (10:55:31.7Z) között eltelt kb. 47 mp, ennyi adat veszett el.
+  - Ütemezett mentés nincs: a valós RPO a legutóbbi kézi `db-backup.sh` futás óta eltelt idő.
+- **RTO** részletekben:
+  - a visszatöltés 5 mp (10:57:23Z–10:57:28Z, másodperces felbontás);
+  - az írók indulása 3,3 mp (10:59:15.2Z–10:59:18.5Z);
+  - az Argo visszaállítása 1 mp alatt `Synced Healthy`.
+  - A törléstől az Argo visszaállításáig 3 perc 54 mp telt el (10:55:31.9Z–10:59:25.7Z), ebben benne van a felhasználóra várakozás is.
+
+### Prod: mentés és `--verify-only` (nem romboló)
+```
+kontextus: kind-koltes (https://127.0.0.1:40699), namespace: prod, 2026-12-12T10:59:47.744Z
+syncPolicy: {"automated":{"prune":true,"selfHeal":true},"syncOptions":["CreateNamespace=true"]}
+koltes-prod   Synced   Healthy   04b0c5ff690d076421bd15400da9970f1f81edd1
+api-76b64557b6-cjp9p    true   2026-12-11T22:17:08Z
+db-0                    true   2026-12-10T19:36:44Z
+worker-74f9cb48-z9lbj   true   2026-12-11T22:17:08Z
+$ scripts/db-backup.sh prod
+OK   mentés: /home/bence/Code/koltes-elemzo/backups/prod-20261212T105947Z.dump
+     namespace: prod, kezdés: 2026-12-12T10:59:47Z, vége: 2026-12-12T10:59:47Z
+     méret: 11276 bájt, jogosultság: 600
+     sha256: 948a6abf31af8badec36c0ec83b8ba61c299acebaf954495b7778ef84691ccc0
+     táblaadat-bejegyzések: 3
+     a mentés tartalma (sorszám, ellenőrzőösszeg): scripts/db-restore.sh prod /home/bence/Code/koltes-elemzo/backups/prod-20261212T105947Z.dump --verify-only
+$ scripts/db-restore.sh prod /home/bence/Code/koltes-elemzo/backups/prod-20261212T105947Z.dump --verify-only
+kontextus: kind-koltes, namespace: prod, mód: --verify-only
+mentés: /home/bence/Code/koltes-elemzo/backups/prod-20261212T105947Z.dump
+sha256: 948a6abf31af8badec36c0ec83b8ba61c299acebaf954495b7778ef84691ccc0
+NOTICE:  database "koltes_restore_check" does not exist, skipping
+== a mentés tartalma (ideiglenes adatbázis: koltes_restore_check)
+uploads 27 13e8bbfa5bc61c99da2f3818c2ab60f5
+transactions 83 5508b7fc31b97043fbd61a15972b9876
+alembic_version 1 3cbb53ae3485d46443b969ffd1937453
+legutobbi_feltoltes 2026-12-11T22:18:31.355342Z
+== az élő adatbázis most
+uploads 27 13e8bbfa5bc61c99da2f3818c2ab60f5
+transactions 83 5508b7fc31b97043fbd61a15972b9876
+alembic_version 1 3cbb53ae3485d46443b969ffd1937453
+legutobbi_feltoltes 2026-12-11T22:18:31.355342Z
+OK   a mentés visszatölthető; az ideiglenes adatbázist törlöm
+exit=0
+== adatbázisok a prod db-0-ban utána
+koltes
+postgres
+template0
+template1
+koltes-prod   Synced   Healthy
+```
+- A prod mentése visszatölthető. Táblánként a sorszám és az ellenőrzőösszeg megegyezik az élő adatbázissal: 27 feltöltés, 83 tétel.
+- Az ideiglenes adatbázis a végén nem maradt meg. A `koltes-prod` végig `Synced Healthy` volt, és a podjai nem indultak újra.
+
+A mentésfájlok (`backups/dev-20261212T105444Z.dump`, `backups/prod-20261212T105947Z.dump`, `600`) helyben maradtak, a `backups/` gitignore-olt.

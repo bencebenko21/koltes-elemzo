@@ -1,7 +1,7 @@
 # 0014: Helyreállítás: worker-összeomlás, mentés és visszaállítás, hibás verzió
 
 - Dátum: 2026-12-12
-- Állapot: folyamatban (M6). Az M6/b és b2 megfigyelései itt vannak; a mentés és visszaállítás (M6/c) és a hibás verzió (M6/d) része a mérésük után kerül be. [Bizonyíték](../evidence/m6-recovery.md).
+- Állapot: folyamatban (M6). Az M6/b, b2 és c megfigyelései itt vannak; a hibás verzió (M6/d) része a mérése után kerül be. [Bizonyíték](../evidence/m6-recovery.md).
 
 ## Kontextus
 A SPEC 6 három kipróbált helyreállítást kér: worker-összeomlás feldolgozás közben, adatbázis-mentés és visszaállítás, hibás verzió visszagörgetése. A job-sor viselkedését a SPEC 9.4 rögzíti: a beragadt job 60 mp után visszakerül a sorba, a 3. sikertelen próbálkozás után `failed` lesz. A mentést a SPEC 9.10 írja elő (`scripts/db-backup.sh`, `scripts/db-restore.sh`). Az SLO-k: 0013.
@@ -31,6 +31,33 @@ A SPEC 6 három kipróbált helyreállítást kér: worker-összeomlás feldolgo
   - Mérve: a cél alatt 2,75 percig, nem 5 percig.
   - A teljes ablakra számolt `increase` (a terheléses script és a dashboard stat-paneljei) helyes.
 
+## Mentés és visszaállítás
+
+### Döntés
+- **Mentés:** `scripts/db-backup.sh <ns>`.
+  - `pg_dump -Fc` a `db-0` podban, a helyi socketen; jelszó nem kell, mert a podon belül `trust` a hitelesítés.
+  - A fájl helyben marad (`backups/`, `600`, gitignore-olt), mert CSV-tartalmat hordoz. Gitbe és naplóba nem kerül.
+  - Csak kézi mentés van, ütemezés nincs: egy helyi fürtnél a gép maga sem fut folyamatosan.
+- **Ellenőrzés romboló lépés nélkül:** `scripts/db-restore.sh <ns> <fájl> --verify-only`. Ideiglenes adatbázisba tölt vissza, és táblánként összeveti a sorszámot és az ellenőrzőösszeget (`scripts/db-stats.sh`). A prodon is futtatható.
+- **Visszatöltés:** `scripts/db-restore.sh <ns> <fájl>`, `pg_restore --clean --if-exists --single-transaction`. Védelmek:
+  - nem indul, ha api- vagy worker-pod fut;
+  - a namespace nevének beírását kéri;
+  - a prodot csak `--allow-prod`-dal fogadja el.
+- **A visszatöltés menete:**
+  1. Argo-szünet (a „Kísérleti módszer” szerint).
+  2. `kubectl -n <ns> scale deploy/api deploy/worker --replicas=0`.
+  3. Visszatöltés.
+  4. `db-stats` összevetése a mentéskorival.
+  5. Az írók vissza.
+  6. `kubectl apply -f deploy/argocd/app-<ns>.yaml`, utána `Synced Healthy` és a Gittel egyező `spec` ellenőrzése.
+
+### Mérve (M6/c, dev, `TRUNCATE uploads CASCADE`)
+- A visszatöltés után minden tábla sorszáma és ellenőrzőösszege megegyezik a mentéskorival. A mentés előtti jelölő riportja bájtra azonos.
+- Elveszett: pontosan a mentés után létrejött 2 feltöltés és a 2 tételük.
+- **RPO** = a legutóbbi mentés óta eltelt idő (itt kb. 47 mp).
+- **RTO:** a technikai része kb. 10 mp (visszatöltés 5 mp, az írók 3,3 mp, az Argo 1 mp). A teljes idő a kézi lépésektől függ (itt 3 perc 54 mp).
+- A prod mentése visszatölthető (`--verify-only`: 27 feltöltés, 83 tétel, egyezik).
+
 ## Kísérleti módszer
 - **A worker célzott leállítása:**
   - A kind node-on a dev és a prod worker együtt fut, ezért nem `pkill`.
@@ -41,5 +68,6 @@ A SPEC 6 három kipróbált helyreállítást kér: worker-összeomlás feldolgo
   - Tovább csak akkor lépünk, ha az élő `spec` a Gittel egyezik, és az Application `Synced Healthy`.
 
 ## Következmények
+- **Az RPO-t a kézi mentés gyakorisága szabja meg.** Ütemezett mentés nélkül egy hiba a legutóbbi mentés óta beérkezett összes feltöltést elviszi. Ezt a README „Helyreállítás” része (M6/e) is jelezni fogja.
 - **A (b) SLO hibakeretét** egy-egy worker-összeomlás biztosan fogyasztja. Kis forgalomnál ez hamar a cél alá visz; ezt a hibakeret értelmezésénél figyelembe kell venni.
 - **A worker számlálói folyamatonként élnek.** A leálló folyamat utolsó scrape utáni megfigyelései elvesznek (mérve: SIGTERM után 1 job). A rövid ablakra számolt rule-idősor ezért pontatlan; a döntéshez a teljes ablakra számolt SLI a mérvadó.
