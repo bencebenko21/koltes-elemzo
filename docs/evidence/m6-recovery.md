@@ -742,3 +742,166 @@ koltes-prod   Synced   Healthy
 - Az ideiglenes adatbázis a végén nem maradt meg. A `koltes-prod` végig `Synced Healthy` volt, és a podjai nem indultak újra.
 
 A mentésfájlok (`backups/dev-20261212T105444Z.dump`, `backups/prod-20261212T105947Z.dump`, `600`) helyben maradtak, a `backups/` gitignore-olt.
+
+## 4. Hibás verzió a deven: nem létező image-tag és `git revert` (M6/d), 2026-12-12
+
+### Hipotézis (a mérés előtt)
+- **A hibás commit** pontosan egy fájlt változtat, a `deploy/overlays/dev/kustomization.yaml`-t, abban is csak a `newTag` sort: `sha-0000000000000000000000000000000000000000`.
+  - A tag nem létezik: `docker buildx imagetools inspect …:sha-0000…` → `not found`.
+  - A felhasználó fast-forwarddal lépteti a main-re. A `paths-ignore` (`deploy/overlays/*/kustomization.yaml`) miatt CI nem indul, így bot-commit sem írja felül.
+- **Frissítési stratégia** (élő `kubectl get deploy`): az api és a worker is `RollingUpdate`, `maxUnavailable: 25%`, `maxSurge: 25%`, `progressDeadlineSeconds: 600`, 1 replika.
+  - A Kubernetes 1 replikánál a `maxUnavailable`-t lefelé kerekíti (0), a `maxSurge`-öt felfelé (1).
+  - Ezért a rollout előbb egy új podot indít, és a régit csak akkor állítja le, ha az új ready.
+- **Mit jelent ez a szolgáltatásra:**
+  - Az új podok nem indulnak el. Az api init-konténere (`migrate`) és a worker is ugyanazt az image-et kéri, ezért `ErrImagePull`, majd `ImagePullBackOff` lesz.
+  - A régi api- és worker-pod tovább fut és kiszolgál: a `/health/live` `commit` mezője változatlan, a dev E2E zöld, a jobokat a régi worker dolgozza fel.
+  - Kiesés nincs. A rollout megakad, és az új kód nem kerül ki.
+- **`Recreate` stratégiánál** a régi podok előbb leállnának, és az API és a worker addig nem futna, amíg a hibát vissza nem vonják. Ez teljes kiesés lenne. Itt nem ez a beállítás; a Prometheus és a Grafana `Recreate`-et használ a PVC miatt (0012), de azokat ez a kísérlet nem érinti.
+- **Az Argo:**
+  - a szinkron után `Synced`, mert a manifest a Gitnek megfelelő;
+  - a health `Progressing`, és a `progressDeadlineSeconds` (600 mp) után `Degraded` (`ProgressDeadlineExceeded`), ha addig nem jön revert.
+- **A `git revert`** után az Argo a következő pollingnál (kb. 3 perc) visszaállítja a régi taget. Az új ReplicaSet 0-ra skálázódik, a régi podok érintetlenek, így újraindulás sincs; az Application `Synced Healthy`.
+  - **A helyreállás ideje:** a revert pushától a `Synced Healthy`-ig, nagyjából az Argo pollingja.
+- **Cáfolat:**
+  - a régi pod leáll, vagy a `/health/live` commitja változik;
+  - E2E-hiba;
+  - CI-futás vagy bot-commit a hibás commitra;
+  - a revert után a régi pod újraindul.
+
+### Kiinduló állapot (11:11:47Z)
+A main a `940057d deploy(dev): sha-24f025a`-n volt, a dev ezen futott:
+```
+== kiinduló állapot, 2026-12-12T11:11:47.906Z
+syncPolicy: {"automated":{"prune":true,"selfHeal":true},"syncOptions":["CreateNamespace=true"]}
+koltes-dev   Synced   Healthy   940057d397348f35d1fdccd2fcdb1070028ca09a
+api-5b7dbfc6f6      1     1        ghcr.io/bencebenko21/koltes-elemzo:sha-24f025ac95824a660d3137d61fb8fd1a5e60abd3
+worker-589dc7c7c5   1     1        ghcr.io/bencebenko21/koltes-elemzo:sha-24f025ac95824a660d3137d61fb8fd1a5e60abd3
+api-5b7dbfc6f6-vf9tp      true   0     2026-12-12T11:11:17Z
+db-0                      true   3     2026-12-09T20:24:36Z
+worker-589dc7c7c5-nnz6m   true   0     2026-12-12T11:11:17Z
+$ curl -s localhost:18001/health/live
+{"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"}
+$ E2E_BASE_URL=http://localhost:18001 uv run pytest e2e -q
+3 passed in 4.12s
+```
+
+### A hibás commit és a revert
+```
+$ git show --stat 96fa192
+96fa192 M6/d: SZÁNDÉKOSAN HIBÁS dev image-tag (nem létező sha), revert követi
+ deploy/overlays/dev/kustomization.yaml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+-    newTag: sha-24f025ac95824a660d3137d61fb8fd1a5e60abd3
++    newTag: sha-0000000000000000000000000000000000000000
+
+$ git show --stat f03c39e
+f03c39e Revert "M6/d: SZÁNDÉKOSAN HIBÁS dev image-tag (nem létező sha), revert követi"
+ deploy/overlays/dev/kustomization.yaml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+```
+- A revert utáni fa azonos a hibás commit előttivel: `git diff 940057d f03c39e` üres.
+- Mindkettőt a felhasználó léptette a main-re fast-forwarddal.
+- **CI nem indult, csak a `secrets` (gitleaks) workflow**, amelynek nincs deploy-hatása:
+  ```
+  secrets main f03c39e push 2026-12-12T11:22:20Z
+  secrets main 96fa192 push 2026-12-12T11:15:52Z
+  secrets main 24f025a push 2026-12-12T11:06:37Z
+  ci      main 24f025a push 2026-12-12T11:06:37Z
+  ```
+  A push időpontjának a `secrets` futás indulását veszem, mert azt a push indítja; a GitHub Events API ekkor még nem mutatta a mai pusht.
+
+### A hibás állapot (11:20:37Z)
+```
+== hibás állapot, 2026-12-12T11:20:36.999Z
+koltes-dev   Synced   Progressing   96fa19231c1eb0339da364d21f61ad48fc25ffde   2026-12-12T11:19:40Z
+api-5b7dbfc6f6      1     1        ghcr.io/bencebenko21/koltes-elemzo:sha-24f025ac95824a660d3137d61fb8fd1a5e60abd3
+api-658bb58fbb      1     <none>   ghcr.io/bencebenko21/koltes-elemzo:sha-0000000000000000000000000000000000000000
+worker-589dc7c7c5   1     1        ghcr.io/bencebenko21/koltes-elemzo:sha-24f025ac95824a660d3137d61fb8fd1a5e60abd3
+worker-5d5b99896b   1     <none>   ghcr.io/bencebenko21/koltes-elemzo:sha-0000000000000000000000000000000000000000
+api-5b7dbfc6f6-vf9tp 1/1 Running 0 9m20s
+api-658bb58fbb-6wzd6 0/1 Init:ErrImagePull 0 58s
+db-0 1/1 Running 3 (58m
+worker-589dc7c7c5-nnz6m 1/1 Running 0 9m20s
+worker-5d5b99896b-kgz8t 0/1 ErrImagePull 0 58s
+== az új api-pod eseményei
+2026-12-12T11:19:39Z   Scheduled   Successfully assigned dev/api-658bb58fbb-6wzd6 to koltes-control-plane
+2026-12-12T11:20:16Z   Pulling     Pulling image "ghcr.io/bencebenko21/koltes-elemzo:sha-0000000000000000000000000000000000000000"
+2026-12-12T11:20:16Z   Failed      Failed to pull image "ghcr.io/bencebenko21/koltes-elemzo:sha-0000000000000000000000000000000000000000": rpc error: code = NotFound desc = failed to pull and unpack image "ghcr.io/bencebenko21/kol
+2026-12-12T11:20:16Z   Failed      Error: ErrImagePull
+2026-12-12T11:20:28Z   BackOff     Back-off pulling image "ghcr.io/bencebenko21/koltes-elemzo:sha-0000000000000000000000000000000000000000"
+2026-12-12T11:20:28Z   Failed      Error: ImagePullBackOff
+== rollout
+error: timed out waiting for the condition
+$ curl -s localhost:18001/health/live
+{"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"}
+$ E2E_BASE_URL=http://localhost:18001 uv run pytest e2e -q
+3 passed in 3.62s
+E2E vége: 2026-12-12T11:20:44.220Z
+```
+
+### Folyamatos figyelés
+5 mp-enként, 11:12:06Z–11:23:56Z, 139 minta (`idő | Argo-revízió, sync, health | /health/live | podok`). Az átmenetek környezete:
+```
+2026-12-12T11:19:39.463Z | 940057d Synced Healthy | {"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"} | api-5b7dbfc6f6-vf9tp:Running:true::r0 worker-589dc7c7c5-nnz6m:Running:true::r0 
+2026-12-12T11:19:44.618Z | 96fa192 Synced Progressing | {"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"} | api-5b7dbfc6f6-vf9tp:Running:true::r0 api-658bb58fbb-6wzd6:Pending:false:PodInitializingErrImagePull:r0 worker-589dc7c7c5-nnz6m:Running:true::r0 worker-5d5b99896b-kgz8t:Pending:false:ErrImagePull:r0 
+2026-12-12T11:19:49.765Z | 96fa192 Synced Progressing | {"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"} | api-5b7dbfc6f6-vf9tp:Running:true::r0 api-658bb58fbb-6wzd6:Pending:false:PodInitializingErrImagePull:r0 worker-589dc7c7c5-nnz6m:Running:true::r0 worker-5d5b99896b-kgz8t:Pending:false:ErrImagePull:r0 
+2026-12-12T11:19:54.908Z | 96fa192 Synced Progressing | {"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"} | api-5b7dbfc6f6-vf9tp:Running:true::r0 api-658bb58fbb-6wzd6:Pending:false:PodInitializingImagePullBackOff:r0 worker-589dc7c7c5-nnz6m:Running:true::r0 worker-5d5b99896b-kgz8t:Pending:false:ImagePullBackOff:r0 
+…
+2026-12-12T11:22:39.647Z | 96fa192 Synced Progressing | {"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"} | api-5b7dbfc6f6-vf9tp:Running:true::r0 api-658bb58fbb-6wzd6:Pending:false:PodInitializingImagePullBackOff:r0 worker-589dc7c7c5-nnz6m:Running:true::r0 worker-5d5b99896b-kgz8t:Pending:false:ImagePullBackOff:r0 
+2026-12-12T11:22:44.789Z | 96fa192 Synced Progressing | {"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"} | api-5b7dbfc6f6-vf9tp:Running:true::r0 api-658bb58fbb-6wzd6:Pending:false:PodInitializingImagePullBackOff:r0 worker-589dc7c7c5-nnz6m:Running:true::r0 worker-5d5b99896b-kgz8t:Pending:false:ImagePullBackOff:r0 
+2026-12-12T11:22:49.932Z | f03c39e Synced Healthy | {"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"} | api-5b7dbfc6f6-vf9tp:Running:true::r0 worker-589dc7c7c5-nnz6m:Running:true::r0 
+2026-12-12T11:22:55.723Z | f03c39e Synced Healthy | {"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"} | api-5b7dbfc6f6-vf9tp:Running:true::r0 worker-589dc7c7c5-nnz6m:Running:true::r0 
+```
+A `/health/live` válasza mind a 139 mintában ugyanaz volt: `{"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"}`.
+
+### A helyreállás (11:24:09Z)
+```
+== helyreállt állapot, 2026-12-12T11:24:09.226Z
+syncPolicy: {"automated":{"prune":true,"selfHeal":true},"syncOptions":["CreateNamespace=true"]}
+koltes-dev   Synced   Healthy   f03c39e415fbb4ebf75207dfccd04e292f49a42a   2026-12-12T11:22:46Z   2026-12-12T11:22:46Z
+api-5b7dbfc6f6      1     1        ghcr.io/bencebenko21/koltes-elemzo:sha-24f025ac95824a660d3137d61fb8fd1a5e60abd3
+api-658bb58fbb      0     <none>   ghcr.io/bencebenko21/koltes-elemzo:sha-0000000000000000000000000000000000000000
+worker-589dc7c7c5   1     1        ghcr.io/bencebenko21/koltes-elemzo:sha-24f025ac95824a660d3137d61fb8fd1a5e60abd3
+worker-5d5b99896b   0     <none>   ghcr.io/bencebenko21/koltes-elemzo:sha-0000000000000000000000000000000000000000
+api-5b7dbfc6f6-vf9tp      true   0     2026-12-12T11:11:17Z
+db-0                      true   3     2026-12-09T20:24:36Z
+worker-589dc7c7c5-nnz6m   true   0     2026-12-12T11:11:17Z
+$ curl -s localhost:18001/health/live
+{"status":"ok","commit":"24f025ac95824a660d3137d61fb8fd1a5e60abd3"}
+$ E2E_BASE_URL=http://localhost:18001 uv run pytest e2e -q
+3 passed in 3.62s
+E2E vége: 2026-12-12T11:24:13.298Z
+```
+- A hibás ReplicaSetek (`api-658bb58fbb`, `worker-5d5b99896b`) 0 replikára álltak, a hibás podok megszűntek.
+- A régi podok (`api-5b7dbfc6f6-vf9tp`, `worker-589dc7c7c5-nnz6m`) 11:11:17Z óta futnak, `restartCount` 0. A kísérlet alatt egyszer sem indultak újra.
+
+### Idővonal (UTC)
+| idő | esemény | eltelt |
+|---|---|---|
+| 11:15:52 | a hibás commit pusha a main-re | 0 |
+| 11:19:39 | az új api-pod ütemezve (Argo-szinkron indul) | +3:47 |
+| 11:19:40 | az Argo szinkronja kész: `Synced Progressing` a `96fa192`-n | +3:48 |
+| 11:20:16 | `Failed to pull image … NotFound`, `ErrImagePull` | +4:24 |
+| 11:20:28 | `ImagePullBackOff` | +4:36 |
+| 11:20:44 | dev E2E: 3 passed, a régi podokkal | |
+| 11:22:20 | **a revert pusha** a main-re | **0** |
+| 11:22:44.8 | az utolsó minta a hibás állapotban | |
+| 11:22:46 | az Argo szinkronja a `f03c39e`-n kész (`operationState.finishedAt`) | **+0:26** |
+| 11:22:49.9 | az első minta a revert után: `Synced Healthy`, hibás pod nincs, `/health/live` `24f025a…` | **+0:30** |
+| 11:24:13 | dev E2E: 3 passed | +1:53 |
+
+- **A helyreállás ideje:** a revert pushától a `Synced Healthy`-ig és a hibás podok eltűnéséig kb. 26–30 mp. A különbség a figyelés 5 mp-es mintavétele.
+  - Ez rövidebb a hibás commit kb. 3 perc 48 mp-es szinkronjánál. Az Argo kb. 3 percenként kérdezi le a Gitet (webhook nincs), így a késés attól függ, hol tart a lekérdezési ciklus. A revert pusha valószínűleg közel esett egy lekérdezéshez; ezt nem mértem, csak a két késésből következtetek rá.
+  - A legrosszabb eset tehát kb. 3 perc + a szinkron.
+- **A hibás állapot** 11:19:40Z-től 11:22:46Z-ig tartott, kb. 3 perc 6 mp. A `progressDeadlineSeconds` (600 mp) addig nem telt le, ezért az Argo `Progressing` maradt, nem `Degraded`.
+
+### Összevetés a hipotézissel
+**Teljesült:**
+- **Ki nem indult el:** az új podok `ErrImagePull`, majd `ImagePullBackOff` állapotba kerültek (az api-nál már a `migrate` init-konténer).
+- **A szolgáltatás nem esett ki:** a régi podok újraindulás nélkül szolgáltak, mert a `RollingUpdate` 1 replikánál `maxUnavailable` 0, `maxSurge` 1. Ezt mutatja a `/health/live` változatlan commitja és a zöld E2E.
+- **Az Argo:** `Synced Progressing`, a revert után `Synced Healthy`. A hibás ReplicaSetek 0-ra skálázódtak, a régi podok nem indultak újra.
+- **A CI kimaradt:** egyik commitra sem indult CI, bot-commit nem jött.
+
+**Nem mértem:** a `Degraded` állapotot, mert a revert a 600 mp-es határ előtt megtörtént.
+
+**Összevetés az M4-gyel:** a prod `git revert`-es rollbackje ([m4-release-rollback.md](m4-release-rollback.md)) egy működő verzióról működőre váltott, 3 perc 13 mp alatt. Itt egy valóban hibás verzió volt kint, és mivel a régi podok szolgáltak tovább, a revert a felhasználók felé nem okozott változást.

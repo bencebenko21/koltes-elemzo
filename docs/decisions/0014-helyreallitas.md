@@ -1,7 +1,7 @@
 # 0014: Helyreállítás: worker-összeomlás, mentés és visszaállítás, hibás verzió
 
 - Dátum: 2026-12-12
-- Állapot: folyamatban (M6). Az M6/b, b2 és c megfigyelései itt vannak; a hibás verzió (M6/d) része a mérése után kerül be. [Bizonyíték](../evidence/m6-recovery.md).
+- Állapot: elfogadva (M6/b, b2, c, d mérve). [Bizonyíték](../evidence/m6-recovery.md).
 
 ## Kontextus
 A SPEC 6 három kipróbált helyreállítást kér: worker-összeomlás feldolgozás közben, adatbázis-mentés és visszaállítás, hibás verzió visszagörgetése. A job-sor viselkedését a SPEC 9.4 rögzíti: a beragadt job 60 mp után visszakerül a sorba, a 3. sikertelen próbálkozás után `failed` lesz. A mentést a SPEC 9.10 írja elő (`scripts/db-backup.sh`, `scripts/db-restore.sh`). Az SLO-k: 0013.
@@ -57,6 +57,25 @@ A SPEC 6 három kipróbált helyreállítást kér: worker-összeomlás feldolgo
 - **RPO** = a legutóbbi mentés óta eltelt idő (itt kb. 47 mp).
 - **RTO:** a technikai része kb. 10 mp (visszatöltés 5 mp, az írók 3,3 mp, az Argo 1 mp). A teljes idő a kézi lépésektől függ (itt 3 perc 54 mp).
 - A prod mentése visszatölthető (`--verify-only`: 27 feltöltés, 83 tétel, egyezik).
+
+## Hibás verzió
+
+### Döntés
+- **A visszaállítás módja a `git revert`** a main-en (dev: az overlay `newTag`-je; prod: a 0010 szerint a prod overlay). Az Argo a következő Git-lekérdezésnél szinkronizál. Kézi `kubectl rollout undo` nincs, mert a `selfHeal` úgyis visszaírná a Git állapotát.
+- **Az api és a worker frissítési stratégiája az alapértelmezett `RollingUpdate`** (`maxUnavailable` 25%, `maxSurge` 25%), szándékosan, nem `Recreate`.
+  - 1 replikánál ez `maxUnavailable` 0 és `maxSurge` 1: a régi pod csak akkor áll le, ha az új ready.
+  - Egy el nem induló verzió (hiányzó image, induláskor összeomló kód, sikertelen readiness) így nem okoz kiesést. A rollout megakad, a régi verzió szolgál tovább.
+  - `Recreate`-tel ugyanez teljes kiesés lenne, amíg a revert ki nem ér.
+  - A worker SIGTERM-re befejezi a jobot (fent), így a rolling csere a feldolgozást sem szakítja meg.
+
+### Mérve (M6/d, dev, nem létező image-tag)
+- Az új podok `ErrImagePull`, majd `ImagePullBackOff` állapotba kerültek.
+- A régi podok újraindulás nélkül szolgáltak: a `/health/live` commitja 139 mintában változatlan, az E2E zöld a hibás állapotban és utána is.
+- Az Argo `Synced Progressing` volt; a 600 mp-es `progressDeadlineSeconds` előtt nem lett `Degraded`.
+- **A helyreállás a revert pushától:** kb. 26 mp az Argo szinkronjáig, kb. 30 mp a `Synced Healthy`-ig és a hibás podok eltűnéséig.
+- **A hibás commit szinkronja 3 perc 48 mp volt.** A késést az Argo kb. 3 perces Git-lekérdezése határozza meg; a legrosszabb eset kb. 3 perc + a szinkron.
+- **A CI nem indult:** egy csak az overlay `kustomization.yaml`-ját érintő push a `paths-ignore` miatt nem indít buildet. Így a revert sem vár a CI-re.
+- **Nem fedi le:** ha a hibás verzió elindul, és ready lesz, de rosszul működik (pl. 5xx-et ad), a rolling csere nem véd. Ott az (a) SLI romlása a dashboardon látszik (0013; riasztás nincs), és ugyanígy `git revert` a teendő. Ezt nem próbáltuk ki.
 
 ## Kísérleti módszer
 - **A worker célzott leállítása:**

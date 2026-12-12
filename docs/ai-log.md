@@ -1263,3 +1263,40 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M6/d (hibás verzió a deven: nem létező image-tag és `git revert`)
+
+**Kérés**
+- Hipotézis az api és a worker frissítési stratégiájával, és hogy ez mit jelent a szolgáltatásra.
+- A hibás commit pontosan egy fájlt (a dev overlay `kustomization.yaml`-ját) és csak a `newTag`-et módosítsa, nem létező `sha-<40 hexa>`-ra. Ezt és a revertet a felhasználó lépteti fast-forwarddal; a main-re közben más nem kerül.
+- Mérni: Argo, pod, `/health/live` commit (változatlan), dev E2E, a helyreállás ideje.
+- A `CrashLoopBackOff`-változat kimarad.
+
+**Eredmény**
+- **Előtte:** megvártam a main CI-t (`48966772327`, zöld), a `940057d deploy(dev): sha-24f025a` bot-commitot és a dev szinkronját (11:11:31Z); az m6 ágat fast-forwarddal a mainre léptettem.
+- **Stratégia (élő):** az api és a worker `RollingUpdate`, 25%/25%, `progressDeadlineSeconds` 600, 1 replika (`maxUnavailable` 0, `maxSurge` 1). Ez a hipotézisben és a 0014-ben szerepel, a `Recreate` összevetésével.
+- **`96fa192`:** egy fájl, egy sor, `sha-0000…` (a registryben `not found`, ellenőrizve). A felhasználó 11:15:52Z-kor pusholta.
+  - Az Argo-szinkron 11:19:40Z-kor (+3:48): `Synced Progressing`, az új podok `ErrImagePull`, majd `ImagePullBackOff` (`NotFound`).
+  - A régi podok újraindulás nélkül szolgáltak; a `/health/live` 139 mintában végig `24f025a…`; dev E2E 3 passed (11:20:44Z).
+- **`f03c39e` (revert):** a felhasználó 11:22:20Z-kor pusholta.
+  - Argo-szinkron 11:22:46Z (+0:26), az első `Synced Healthy` minta hibás pod nélkül 11:22:49.9Z (+0:30).
+  - A hibás ReplicaSetek 0-n; dev E2E 3 passed (11:24:13Z).
+- **CI** egyik commitra sem indult, csak a `secrets` workflow.
+- Evidence 4. rész; a 0014 „Hibás verzió” része, az ADR állapota „elfogadva”.
+
+**Hibák**
+- **Korai léptetés:** a felhasználó szerint a bot-commit kész volt, de akkor a CI még futott. Megvártam; a hibás commit csak a bot-commit és a dev szinkronja után készült.
+- **Pontatlan állítások az első változatokban**, a commit előtt javítva:
+  - az evidence-ben feltételezés volt, hogy a revert közel esett egy Argo-lekérdezéshez; következtetésként jelöltem;
+  - a 0014-ben azt írtam, hogy „az (a) SLO riaszt”, pedig riasztás nincs; dashboardra javítottam.
+- **A push időpontja** a `secrets` workflow indulása, mert a GitHub Events API ekkor még nem mutatta a mai pusht.
+
+**Ellenőrzés**
+- 5 mp-es figyelés (Argo, podok, `/health/live`), 11:12:06Z–11:23:56Z, 139 minta.
+- Az új api-pod eseményei (`kubectl get events`); `rollout status` (megakadt); ReplicaSetek és restartCount.
+- `gh run list`: nincs `ci` futás a két commitra.
+- Dev E2E háromszor (előtte, a hibás állapotban, utána), mindháromszor 3 passed.
+- A figyelőt és a port-forwardot leállítottam.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
