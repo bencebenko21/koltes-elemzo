@@ -101,4 +101,16 @@
 
 **Eredmény:**
 - A négy javítás működik.
-- Új, ötödik eltérés: a `docker compose up -d db` nem várja meg, hogy a db kész legyen. Javaslat: `docker compose up -d --wait db` (a db-nek van healthcheckje). Ez külön jóváhagyásra vár.
+- **Új, ötödik eltérés:** a `docker compose up -d db` nem várja meg, hogy a db kész legyen.
+
+**Az ötödik eltérés javítása (M7/d3):**
+- Minden utasításban `docker compose up -d --wait db` lett. A `--wait` a db healthcheckjéig (`pg_isready`) vár.
+- Érintett helyek (`git grep 'up -d db'` az egész repóban): `README.md` (2 hely), `CLAUDE.md`, `compose.yaml` (megjegyzés), `pyproject.toml` (a pytest-marker leírása), `tests/conftest.py` (a hibaüzenet).
+- **Nem változott:**
+  - az `ai-log.md` és ez az evidence, mert a ténylegesen lefuttatott parancsot rögzítik;
+  - a `scripts/` mappa, mert nincs benne ilyen hívás;
+  - a CI, mert a GitHub Actions `services`-t használ.
+- **Ellenőrzés az eredeti repóban:**
+  - `docker compose stop db`, majd `docker compose up -d --wait db`: exit 0, 2,8 mp, „Healthy”;
+  - utána azonnal `uv run --env-file .env pytest -q`: 165 passed.
+- **Nem próbáltam ki:** a legrosszabb esetet, az új, üres volume első inicializálását. Ehhez újabb `down -v` kellene az eredeti repóban.

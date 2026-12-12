@@ -20,7 +20,7 @@ uv sync                        # virtuális környezet és függőségek (uv.loc
 cp .env.example .env
 sed -i "s/^PGPASSWORD=.*/PGPASSWORD=$(openssl rand -hex 16)/" .env
 
-docker compose up -d db        # PostgreSQL 18 (127.0.0.1:5432), adat a koltes_pgdata volume-ban
+docker compose up -d --wait db # PostgreSQL 18 (127.0.0.1:5432), akkor tér vissza, amikor kész; adat a koltes_pgdata volume-ban
 uv run --env-file .env pytest  # minden teszt, az integrációsak valódi PostgreSQL-lel
 uv run ruff check .            # lint
 uv run ruff format --check .   # formázás ellenőrzése
@@ -31,7 +31,7 @@ uv run ruff format --check .   # formázás ellenőrzése
 - Az adatbázis leállítása: `docker compose stop db`; törlése az adatokkal együtt: `docker compose down -v`.
 
 ## Futtatás helyben
-Az API és a worker külön folyamat; mindkettő a `.env` szerinti adatbázist használja (előtte: `docker compose up -d db`).
+Az API és a worker külön folyamat; mindkettő a `.env` szerinti adatbázist használja (előtte: `docker compose up -d --wait db`).
 ```bash
 uv run --env-file .env alembic upgrade head                 # séma
 uv run --env-file .env python -m koltes.api                 # API: http://localhost:8000/ (JSON-napló)

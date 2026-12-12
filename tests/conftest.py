@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 NO_DB = """
 Nincs elérhető PostgreSQL az integrációs tesztekhez ({error}).
-  Helyben:   docker compose up -d db,  majd:  uv run --env-file .env pytest
+  Helyben:   docker compose up -d --wait db,  majd:  uv run --env-file .env pytest
   DB nélkül: uv run pytest -m "not integration"
 """
 

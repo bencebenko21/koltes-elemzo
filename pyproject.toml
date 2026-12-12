@@ -36,7 +36,7 @@ packages = ["src/koltes"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integration: valódi PostgreSQL kell (helyben: docker compose up -d db)"]
+markers = ["integration: valódi PostgreSQL kell (helyben: docker compose up -d --wait db)"]
 
 [tool.ruff]
 line-length = 100

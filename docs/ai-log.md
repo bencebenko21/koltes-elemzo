@@ -1541,3 +1541,30 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M7/d3 (ötödik README-javítás: `docker compose up -d --wait db`)
+**Kérés**
+- A `docker compose up -d db` helyett `docker compose up -d --wait db` minden előfordulásnál, ne csak a „Futtatás helyben” részben.
+- Előtte grep az egész repóban (README, docs, scripts).
+- Az ötödik eltérés kerüljön az evidence újrafuttatási részébe.
+
+**Eredmény**
+- **6 utasítás 5 fájlban:** `README.md` (2), `CLAUDE.md`, `compose.yaml`, `pyproject.toml`, `tests/conftest.py`.
+- **Változatlanul maradt:**
+  - az ai-log és az evidence korábbi sorai, mert a lefuttatott parancsot rögzítik;
+  - a `scripts/` mappa, mert nincs benne találat;
+  - a teljes stacket indító `up -d --wait` helyek, mert azokban már benne volt.
+- **Evidence:** az ötödik eltérés és a javítása az „Újrafuttatás a merge után” részben.
+
+**Hibák**
+- Nem volt.
+
+**Ellenőrzés**
+- `git grep 'up -d db'`: az utasításokban nincs találat.
+- `docker compose stop db && docker compose up -d --wait db`: exit 0, 2,8 mp. Utána azonnal `uv run --env-file .env pytest -q`: 165 passed.
+- `uv run pytest -m "not integration" -q`: 106 passed.
+- ruff: OK.
+- Új, üres volume-mal (első initdb) nem próbáltam.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
