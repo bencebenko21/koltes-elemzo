@@ -242,6 +242,20 @@ scripts/db-stats.sh dev                                    # táblánként sorsz
 - **A 3. sikertelen próbálkozás utáni `failed`** a fürtben (csak a tesztek fedik: `tests/test_jobs.py`, `tests/test_worker.py`).
 - **Riasztás:** nincs. Az SLO-romlás csak a dashboardon látszik.
 
+## Ismert korlátok
+- **Monitoring-vakfolt a worker kiesésekor:**
+  - A sorhossz (`koltes_jobs_queued`) és a job-metrikák forrása maga a worker. Ha a worker nem fut, a sorhosszról nincs adat, pont akkor, amikor a sor nő.
+  - Az újrainduló pod számlálói 0-ról indulnak. A `rate`-alapú panelek (job-időtartam p95, jobok percenként) ezért nem mutatják azokat a késő jobokat, amelyeket az új pod az első scrape előtt lezárt.
+  - A kiesést a `up{job="worker"}` sorozat és a (b) SLI mutatja.
+  - Bizonyíték: [M6](docs/evidence/m6-recovery.md) 2. rész, „Grafana-képernyőkép”.
+  - Javítási lehetőség (nincs megvalósítva): a sorhossz az API-ból vagy egy DB-exporterből, és riasztás a `up == 0`-ra.
+- **Riasztás nincs:** az SLO-t a dashboard és a recording rule-ok mutatják, értesítés nem megy.
+- **Egy replika:** az API-ból és a workerből is 1 fut. Több worker egyidejű futását (`SKIP LOCKED`) csak integrációs teszt igazolja.
+- **A `deploy/base` változása tag nélkül is a prodba megy:** csak manifest, kód nem ([0012](docs/decisions/0012-prometheus-monitoring.md)).
+- **Hálózati elkülönítés:** NetworkPolicy nincs. A `dev` és a `prod` a namespace-szel, a saját adatbázissal és a saját Secrettel különül el.
+- **Mentés:** csak kézi (`scripts/db-backup.sh`), ütemezett mentés nincs. A romboló visszatöltést csak a deven próbáltuk ki.
+- **GitOps:** az Argo CD kb. 3 percenként kérdezi le a Gitet, webhook nincs.
+
 ## Hibaelhárítás
 - **A `git push` elutasítva (`rejected … non-fast-forward` / `fetch first`):** közben a CI visszacommitolt a main-re. Javítás: `git pull --rebase`, majd újra `git push`.
 - **A push elutasítva a workflow-fájl miatt** (`refusing to allow an OAuth App to create or update workflow ... without workflow scope`): a `gh` tokenjéből hiányzik a `workflow` jogosultság. Javítás: `gh auth refresh -s workflow`, majd újra `git push`.
@@ -257,32 +271,40 @@ scripts/db-stats.sh dev                                    # táblánként sorsz
   ```
 - Az eszközök verziója és checksumja: [scripts/versions.env](scripts/versions.env); döntés: [docs/decisions/0009-titokkezeles-es-biztonsagi-vizsgalat.md](docs/decisions/0009-titokkezeles-es-biztonsagi-vizsgalat.md).
 
-## Leadandók (SPEC 8)
+## Leadandók és pontozás
+A feladatkiírás leadandói (a SPEC 8. fejezete és a rövid AI-használati dokumentum). ✅ = kész és bizonyított, ☐ = hátravan.
+
 | Leadandó | Állapot | Hol |
 |---|---|---|
-| forráskód és telepítési konfiguráció | ☐ friss klónos próba hátravan (M7) | `src/`, `migrations/`, `rules/`, `Dockerfile`, `compose.yaml`, `deploy/`, `scripts/`, `.github/workflows/` |
-| README: működés és reprodukció | ☐ friss klónos próba hátravan (M7) | ez a fájl |
-| `docs/architecture.md` és `docs/decisions/` | ☐ az `architecture.md` hátravan (M7); a döntések megvannak | [docs/decisions/](docs/decisions/) (0001–0014) |
-| automata ellenőrzések bizonyítékai | ✅ | lásd az alábbi táblát |
-| megfigyelhetőségi eredmények (képernyőképek, SLO mérés) | ✅ | [M5 bizonyíték](docs/evidence/m5-observability.md) 3. és 5. rész, [képernyőkép](docs/evidence/m5-dashboard.png), [m5-loadtest/](docs/evidence/m5-loadtest/), [M6](docs/evidence/m6-recovery.md) 2. rész, [0013](docs/decisions/0013-slo-sli-meres.md) |
-| kipróbált helyreállítási eljárás | ✅ | [M6 bizonyíték](docs/evidence/m6-recovery.md), [Helyreállítás](#helyreállítás), [M4 rollback](docs/evidence/m4-release-rollback.md) 4. rész, [0014](docs/decisions/0014-helyreallitas.md) |
-| `docs/ai-log.md` | ✅ | [docs/ai-log.md](docs/ai-log.md) |
+| forrás és telepítési konfiguráció | ✅ | `src/`, `migrations/`, `rules/`, `Dockerfile`, `compose.yaml`, `deploy/`, `scripts/`, `.github/workflows/` |
+| README: működés és reprodukció | ☐ a friss klónos próba hátravan (M7) | ez a fájl |
+| architektúra- és döntési dokumentáció | ☐ az `architecture.md` hátravan (M7); a döntések megvannak | [docs/decisions/](docs/decisions/) (0001–0014) |
+| az automata ellenőrzések bizonyítéka | ✅ | lásd a pontozási táblát (3., 4. sor) |
+| megfigyelhetőségi eredmények (képernyőképek, SLO-mérés) | ✅ | [M5](docs/evidence/m5-observability.md) 3. és 5. rész, [képernyőkép](docs/evidence/m5-dashboard.png), [m5-loadtest/](docs/evidence/m5-loadtest/), [M6](docs/evidence/m6-recovery.md) 2. rész ([képernyőkép a worker kiesése alatt](docs/evidence/m6-dashboard-worker-kieses.png)) |
+| kipróbált helyreállítási eljárás | ✅ | [M6](docs/evidence/m6-recovery.md), [Helyreállítás](#helyreállítás), [M4](docs/evidence/m4-release-rollback.md) 4. rész |
+| AI-napló | ✅ | [docs/ai-log.md](docs/ai-log.md) |
+| rövid AI-használati dokumentum | ☐ hátravan (M7) | `docs/ai-hasznalat.md` |
 
-### Automata ellenőrzések és bizonyítékuk
-| Ellenőrzés | Hol fut | Mikor | Bizonyíték |
-|---|---|---|---|
-| unit- és integrációs tesztek (pytest, valódi PostgreSQL) | `ci` → `test` | minden push és PR | [M2](docs/evidence/m2-kubernetes.md) 1–2. rész, [M3](docs/evidence/m3-security.md) 1. rész |
-| lint és formázás (ruff) | `ci` → `test` | minden push és PR | ugyanott |
-| Prometheus-konfiguráció, SLO-szabályok, dashboard-lekérdezések (promtool) | `ci` → `test` (`scripts/check-monitoring.sh`) | minden push és PR | [0013](docs/decisions/0013-slo-sli-meres.md); csak az [ai-log](docs/ai-log.md) M5/b–d1 bejegyzéseiben (külön evidence nincs) |
-| E2E a Compose-stack ellen | `ci` → `e2e` | minden push és PR | [M2](docs/evidence/m2-kubernetes.md) 2. rész, [M3](docs/evidence/m3-security.md) 1. rész |
-| E2E a fürtben futó dev és prod ellen | helyben, `E2E_BASE_URL=… uv run pytest e2e` | kiadás és kísérlet után | [M1](docs/evidence/m1-gitops.md), [M4](docs/evidence/m4-release-rollback.md), [M5](docs/evidence/m5-observability.md) 5. rész, [M6](docs/evidence/m6-recovery.md) |
-| Trivy: kritikus, javítható hibánál a build elbukik | `ci` → `image` | minden push és PR | [M3](docs/evidence/m3-security.md) 1. rész; a bukás: 4. rész (régi alap-image, exit 1) |
-| SBOM (Syft, SPDX JSON) artifactként | `ci` → `image` | minden push és PR | [M3](docs/evidence/m3-security.md) 3. rész, [minta](docs/evidence/m3-sbom.spdx.json) |
-| a külső image-ek (Postgres, Prometheus, Grafana) Trivy-vizsgálata, nem blokkoló | `ci` → `external-images` | push és PR | [M5](docs/evidence/m5-observability.md) 2. rész, [0012](docs/decisions/0012-prometheus-monitoring.md) |
-| titokkeresés (gitleaks) | `secrets` | minden push és PR | [M3](docs/evidence/m3-security.md) 1. és 4. rész |
-| az eszközök checksum-ellenőrzése | `scripts/install-tools.sh` | minden telepítéskor | [M3](docs/evidence/m3-security.md) 4. rész |
-| kiadás: a tag a main-en van, az image létezik, Trivy-újravizsgálat | `ci` → `release` | `v*` tag | [M4](docs/evidence/m4-release-rollback.md) 2–3. rész |
-| GitOps: dev-telepítés a main-ről, prod a tagről | `ci` → `deploy-dev`, `deploy-prod`, majd Argo CD | main push, `v*` tag | [M1](docs/evidence/m1-gitops.md), [M4](docs/evidence/m4-release-rollback.md) |
+**Kötelező feltételek**
+| Feltétel | Állapot | Bizonyíték |
+|---|---|---|
+| tiszta környezetből reprodukálható | ☐ a friss klónos próba hátravan (M7) | – |
+| nincs valódi titok | ✅ | `gitleaks git` a teljes történetre: „no leaks found” (`secrets` workflow minden pushnál); [M3](docs/evidence/m3-security.md) 5. rész, [0009](docs/decisions/0009-titokkezeles-es-biztonsagi-vizsgalat.md) |
+| legalább egy felhasználói folyamat automata ellenőrzéssel | ✅ | [e2e/test_flows.py](e2e/test_flows.py): feltöltés és feldolgozás, riport, hibás fájl és javítás; a CI `e2e` jobja minden pushnál ([M2](docs/evidence/m2-kubernetes.md) 2. rész), a fürt ellen kiadás után ([M4](docs/evidence/m4-release-rollback.md), [M5](docs/evidence/m5-observability.md) 5. rész) |
+
+### Pontozási szempontok és bizonyítékok (60 pont)
+| Szempont (pont) | Bizonyíték | Gyenge pont |
+|---|---|---|
+| 1. skálázott, értelmes rendszer és architektúra (5) | API és worker külön, PostgreSQL-alapú job-sor `SKIP LOCKED`-dal (`tests/test_jobs.py`: `test_claim_skips_locked_rows`, `test_claim_single_job_only_once`), duplikáció-szűrés hash alapján; [0006](docs/decisions/0006-postgres-sqlalchemy-alembic.md), [0007](docs/decisions/0007-api-worker-compose.md) | az `architecture.md` hátravan (M7); mindenből 1 replika fut, több worker egyidejű futása csak integrációs teszttel igazolt, a fürtben nem |
+| 2. reprodukálható helyi környezet és tiszta repó (5) | [Előfeltételek](#előfeltételek), [Telepítés](#telepítés-és-ellenőrzés), `scripts/check-tools.sh`, `scripts/versions.env` (rögzített verziók, checksum), `.env.example`, `.gitignore` | a friss klónos próba hátravan (M7) |
+| 3. automata tesztek és CI (9) | 165 teszt (unit és integrációs, valódi PostgreSQL) és 3 E2E-folyamat; `ci` → `test` (pytest, ruff, promtool), `e2e`; [M2](docs/evidence/m2-kubernetes.md) 1–2. rész, [M3](docs/evidence/m3-security.md) 1. rész | a promtool-ellenőrzésnek (`scripts/check-monitoring.sh`) nincs külön bizonyítékfájlja, csak az [ai-log](docs/ai-log.md) M5/b–d1 bejegyzései |
+| 4. artifact-kezelés, biztonsági vizsgálat, SBOM, titokkezelés (7) | GHCR image `sha-<SHA>` és `vX.Y.Z` taggel (azonos digest); `ci` → `image`: Trivy (kritikus, javítható hibánál bukik), Syft SBOM artifact; `external-images`; `secrets` (gitleaks); checksummal ellenőrzött eszközök; generált Kubernetes Secretek; [M3](docs/evidence/m3-security.md), [minta-SBOM](docs/evidence/m3-sbom.spdx.json), [0009](docs/decisions/0009-titokkezeles-es-biztonsagi-vizsgalat.md) | a Trivy bukását helyben mutattuk meg (régi alap-image, exit 1, [M3](docs/evidence/m3-security.md) 4. rész), CI-futásban nem |
+| 5. deklaratív telepítés, izolált környezetek, verziózás, rollback (9) | Kustomize base és `dev`/`prod` overlay, külön namespace, saját PostgreSQL és Secret; prod csak `v*` taggel; rollback `git revert`-tel a prodon és a deven; [M2](docs/evidence/m2-kubernetes.md), [M4](docs/evidence/m4-release-rollback.md) 1–4. rész, [M6](docs/evidence/m6-recovery.md) 4. rész, [0008](docs/decisions/0008-kubernetes-postgres.md), [0010](docs/decisions/0010-prod-kiadas-rollback.md) | a `deploy/base` változása tag nélkül is a prodba megy (csak manifest, kód nem; [0012](docs/decisions/0012-prometheus-monitoring.md)); NetworkPolicy nincs, a környezetek a namespace-szel, a saját adatbázissal és a saját Secrettel különülnek el |
+| 6. CD/GitOps (5) | Argo CD, automatikus szinkron `prune`+`selfHeal`; main → CI → bot-commit → dev; tag → `release` → prod; [M1](docs/evidence/m1-gitops.md), [M4](docs/evidence/m4-release-rollback.md), [0005](docs/decisions/0005-gitops-argocd.md) | az Argo kb. 3 percenként kérdezi le a Gitet (webhook nincs); a `selfHeal` magától nem volt kipróbálva |
+| 7. IaC és konfigurációs döntések (5) | `scripts/bootstrap.sh` (kind, Argo CD, namespace-ek, Secretek, Applicationök; idempotens újrafuttatás az [ai-log](docs/ai-log.md) M5/b léptetés utáni bejegyzésében), `scripts/versions.env`; [0004](docs/decisions/0004-kind-bootstrap-nem-terraform.md) (miért nem Terraform) | a nulláról futás a friss klónos próbával lesz bizonyítva (M7) |
+| 8. metrikák, logolás, dashboard, SLI/SLO (7) | Prometheus-metrikák, JSON-napló `request_id`/`job_id`-vel, Grafana-dashboard Gitben, két SLO recording rule-lal; 35 perces terheléses mérés; [M5](docs/evidence/m5-observability.md) 3–5. rész, [m5-loadtest/](docs/evidence/m5-loadtest/), [0011](docs/decisions/0011-metrikak-es-json-naplo.md)–[0013](docs/decisions/0013-slo-sli-meres.md) | az M5-ös képernyőkép az 5xx-panel javítása előtti („No data”); monitoring-vakfolt a worker kiesésekor és riasztás nincs ([Ismert korlátok](#ismert-korlátok)) |
+| 9. megbízhatóság és helyreállás bizonyítéka (4) | worker SIGKILL/SIGTERM, SLO-romlás workerkiesésnél, TRUNCATE és visszatöltés mentésből, hibás verzió és `git revert`; [M6](docs/evidence/m6-recovery.md), [0014](docs/decisions/0014-helyreallitas.md) | a romboló visszatöltés csak a deven futott (a prodon csak mentés és `--verify-only`); ütemezett mentés nincs |
+| 10. az AI-támogatott munkafolyamat szakmai ellenőrzése (4) | [docs/ai-log.md](docs/ai-log.md): minden szeletnél kérés, eredmény, hibák, ellenőrzés; [CLAUDE.md](CLAUDE.md) munkaszabályai | az `ai-hasznalat.md` hátravan (M7) |
 
 ## Dokumentáció
 - Döntések: [docs/decisions/](docs/decisions/)

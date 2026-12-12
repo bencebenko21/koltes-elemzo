@@ -1366,3 +1366,69 @@ Jóváhagyás után az M0 végrehajtása, a nyitott részletek alapértékeinek 
 
 **Felhasználói megjegyzések**
 <!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M7/a2 (a README-táblák a feladatkiírás rubrikájához igazítva)
+**Kérés**
+- A felhasználó megadta a pontozást: 60 pont, legalább 30 kell; 10 szempont; kötelező feltételek; leadandók, köztük a rövid AI-használati dokumentum.
+- A két README-tábla mutassa, melyik pontcsoport bizonyítéka hol van, és jelezze a gyenge pontokat is.
+
+**Eredmény**
+- **„Leadandók”:** 8 tétel, köztük az AI-használati dokumentum.
+  - A forrás és a telepítési konfiguráció ✅, mert maga a kód megvan.
+  - A reprodukció a README-nél és a kötelező feltételeknél ☐, amíg a friss klónos próba le nem fut.
+- **Új „Kötelező feltételek” tábla:** tiszta környezet ☐; titok és felhasználói folyamat ✅, bizonyítékkal.
+- **„Pontozási szempontok és bizonyítékok” tábla:** a 10 szempont pontszámmal, bizonyítékkal és gyenge ponttal. Ez váltja a korábbi ellenőrzéstáblát, a CI-jobok a 3–4. sorba kerültek.
+- **Megnevezett gyenge pontok:**
+  - nincs `architecture.md`, `ai-hasznalat.md` és friss klónos próba;
+  - a több worker csak tesztben igazolt;
+  - a promtool-ellenőrzésnek nincs külön bizonyítéka;
+  - a Trivy bukása csak helyben volt;
+  - a base változása tag nélkül is a prodba kerül;
+  - nincs NetworkPolicy;
+  - nincs webhook;
+  - a selfHeal nincs kipróbálva;
+  - egy, régi képernyőkép van;
+  - nincs riasztás;
+  - a romboló visszatöltés csak a deven volt;
+  - nincs ütemezett mentés.
+
+**Hibák**
+- Nem volt.
+
+**Ellenőrzés**
+- A hivatkozott tesztnevek (`tests/test_jobs.py`), az E2E-folyamatok (`e2e/test_flows.py`), a tesztszám (`pytest --collect-only`: 165) és a NetworkPolicy hiánya (`grep -r NetworkPolicy deploy`: nincs találat) grep-pel ellenőrizve.
+- A linkelt fájlok létezése: lent a válaszban.
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
+
+## 2026-12-12: M7, a b2-képernyőkép és a monitoring-vakfolt
+**Kérés**
+- A felhasználó a b2 Grafana-képernyőképét bemásolta a `docs/evidence/` mappába.
+- Ha a neve ékezetes vagy szóközös, legyen `m6-dashboard-worker-kieses.png`. Az `m6-recovery.md` b2 része hivatkozzon rá, és ez külön, kis commitban menjen.
+- Az evidence szövege legyen összhangban a képpel (a Sorhossz panel adathiánya).
+- A monitoring-vakfolt kerüljön a README és az `architecture.md` ismert korlátai közé.
+
+**Eredmény**
+- **A fájl:** a neve már `m6-dashboard-worker-kieses.png` volt, átnevezés nem kellett.
+  - A PNG-ben nincs szöveges metaadat, a gitleaks a stage-elt változásra „no leaks found”.
+  - Commit: `00d728e`, csak a kép és az `m6-recovery.md`.
+- **Evidence, új „Grafana-képernyőkép” alszakasz:**
+  - A (b) 86,26% és 274,81% a dashboard 19,5 perces tartományára vonatkozik, ezért tér el a 760 mp-es ablak 0,859 / 2,81 értékétől.
+  - A Sorhossz panelen kb. 10:33 és 10:34:45 között nincs adat.
+  - A „feltöltéstől done-ig p95” vonal a visszaállás után kb. 1 mp-et mutat, a 18 késő job nem látszik rajta.
+  - A „Célok állapota” `up`-ot mutat, mert `lastNotNull`.
+- **README, új „Ismert korlátok” rész:** az első pont a monitoring-vakfolt, utána a többi ismert korlát. A pontozási tábla 8. sora erre hivatkozik.
+- **Az `architecture.md`** még nem létezik; az M7/b-ben kerül bele ugyanez.
+
+**Hibák**
+- Először azt hittem, hogy a „feltöltéstől done-ig p95” vonal hibás adatot mutat a képen. Prometheus-lekérdezéssel kiderült, hogy a számláló-nullázódás hatása: az új pod első mintájában a +Inf bucket már 26, és a `rate` a kezdő értéket nem számolja.
+
+**Ellenőrzés**
+- **Prometheus `query_range`** (port-forward, utána leállítva), 10:32–10:37:30:
+  - `histogram_quantile(0.95, … koltes_job_completion_seconds_bucket{outcome="done"}[1m])`: 0,95 mp 10:35 és 10:36:45 között;
+  - `koltes_jobs_queued`: 10:32:45 és 10:34:30 között nincs minta, az első új minta 0.
+- Gitleaks a stage-elt változásra; a README-linkek létezése (lent a válaszban).
+
+**Felhasználói megjegyzések**
+<!-- ide jönnek a saját észrevételeid -->
